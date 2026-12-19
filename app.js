@@ -334,13 +334,18 @@
     };
   }
 
-  // อนุมัติแล้ว: พลุกระดาษสั้นๆ 2.5 วิ (วาดเอง ไม่โหลดไลบรารี)
+  // อนุมัติแล้ว: ตราประทับ COMPLETED + พลุกระดาษสั้นๆ 2.5 วิ (CSS/วาดเอง ไม่โหลดไลบรารี ไม่มีรูป)
   function celebrate() {
     h(`<div class="card center party"><div class="big">🎉</div><h2>เรียบร้อย สุดยอด!</h2>
       <p class="muted">อนุมัติคลิปแล้ว ขอบคุณที่ไว้ใจ Chegon ครับ 🙏</p>
       <button class="btn" onclick="go('status')">งานของฉัน</button>
       ${liff.isInClient() ? '<button class="btn ghost" onclick="liff.closeWindow()">ปิด</button>' : ''}</div>`);
     try { navigator.vibrate && navigator.vibrate([40, 60, 40]); } catch (e) {}
+    const st = document.createElement('div');
+    st.className = 'stamp';
+    st.textContent = 'COMPLETED';
+    document.body.appendChild(st);
+    setTimeout(function () { st.remove(); }, 2300);
     const cv = document.createElement('canvas');
     cv.className = 'confetti';
     document.body.appendChild(cv);
