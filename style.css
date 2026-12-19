@@ -33,6 +33,7 @@ textarea { resize: vertical; }
 .row.big { font-size: 18px; border: 0; }
 .list { padding-left: 20px; margin: 6px 0; }
 .list li { margin: 4px 0; }
+.center .list { text-align: left; display: inline-block; margin: 6px auto; }
 .drop { display: block; border: 2px dashed #cfcfca; border-radius: 12px; padding: 22px 12px; text-align: center; color: #444; cursor: pointer; }
 .bar { height: 12px; background: #eee; border-radius: 99px; overflow: hidden; margin: 10px 0 4px; }
 .bar div { height: 100%; width: 0; background: #1e8449; transition: width .3s; }
