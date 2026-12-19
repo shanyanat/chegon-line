@@ -95,3 +95,10 @@ label.sub input { margin: 0 6px 0 0; }
 body.has-promo main { padding-bottom: 90px; }
 [hidden] { display: none !important; }
 .pkg .row b, .opt b { white-space: nowrap; }
+
+/* แนะนำเพื่อน */
+.refer{background:linear-gradient(135deg,#fff8e6,#fff);border:1px solid #f3d58a}
+.refcode{display:flex;justify-content:space-between;align-items:center;background:#fff;border:2px dashed #e0b23a;border-radius:12px;padding:10px 14px;margin:10px 0}
+.refcode b{font-size:24px;letter-spacing:3px;color:#0b3d2e}
+.ok{color:#1a7f4b}
+#refBox small{display:block;margin-top:4px;font-weight:400}

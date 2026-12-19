@@ -10,7 +10,11 @@
       const inner = new URLSearchParams(st.replace(/^[^?]*\?/, ''));
       inner.forEach((v, k) => Q.set(k, v));
     }
+    // ลิงก์ชวนเพื่อน ?ref=รหัส: จำไว้ใส่ให้เองตอนขอใบเสนอราคา
+    const ref = (Q.get('ref') || '').trim().toUpperCase();
+    if (/^[A-Z0-9]{4,8}$/.test(ref)) { try { localStorage.setItem('cg_ref', ref); } catch (e) {} }
   }
+  const savedRef = () => { try { return localStorage.getItem('cg_ref') || ''; } catch (e) { return ''; } };
   let ID_TOKEN = '';
   let ME = null;
 
@@ -71,7 +75,9 @@
         <button class="btn" onclick="go('order')">สั่งงาน</button>
         <button class="btn ghost" onclick="go('status')">งานของฉัน</button>
         <button class="btn ghost" onclick="go('style')">ตั้งค่าสไตล์คลิป</button></div>
+        ${referCard()}
         ${ME.admin ? '<div class="card"><button class="btn ghost" onclick="go(\'admin\')">หน้าแอดมิน</button></div>' : ''}`);
+      bindRefer();
     } else {
       h(`<div class="card"><h2>สวัสดีครับ ${esc(ME.name)}</h2>
         <p>Chegon Group รับตัดคลิปสั้นแนวตั้ง ส่งฟุตเทจมา เราตัดให้</p>
@@ -80,10 +86,40 @@
     }
   }
 
+  // ---------- แนะนำเพื่อน ----------
+  // ลูกค้าที่ใช้บริการอยู่ได้รหัสของตัวเอง · เพื่อนใหม่ใส่รหัส ลดเดือนแรก · ผู้แนะนำได้ส่วนลดตอนต่ออายุ
+  function referCard() {
+    if (!ME.refCode || !(ME.daysLeft >= 0)) return '';
+    return `<div class="card refer"><h3>🎁 ชวนเพื่อนมาใช้ Chegon</h3>
+      <p class="small">เพื่อนได้ลด <b>${money(ME.referOff)}</b> บาทเดือนแรก · คุณได้ส่วนลด <b>${money(ME.referReward)}</b> บาทตอนต่ออายุ เมื่อเพื่อนสมัครแล้ว</p>
+      <div class="refcode"><span class="small muted">รหัสของคุณ</span><b>${esc(ME.refCode)}</b></div>
+      ${ME.credits > 0 ? `<p class="small ok">มีส่วนลดรอใช้ <b>${ME.credits}</b> สิทธิ์ (ใช้ได้ครั้งละ 1 สิทธิ์ต่อการต่ออายุ 1 ครั้ง)</p>` : ''}
+      <button class="btn" id="shareRef">ส่งรหัสให้เพื่อนในไลน์</button>
+      <p class="small muted">ใช้ได้กับเพื่อนที่เป็นแบรนด์ใหม่ ยังไม่เคยใช้บริการ · ส่วนลดเดือนแรกใช้ได้ครั้งเดียวต่อแบรนด์ ไม่รวมกับโปรอื่น</p></div>`;
+  }
+  function bindRefer() {
+    const b = document.getElementById('shareRef');
+    if (!b) return;
+    b.onclick = async () => {
+      const url = `https://liff.line.me/${CFG.LIFF_ID}?p=price&ref=${ME.refCode}`;
+      const msg = `ลองใช้ Chegon Group ดูสิ รับตัดคลิปสั้นแนวตั้งรายเดือน ส่งฟุตเทจในไลน์ ได้คลิปพร้อมลง\nใส่รหัส ${ME.refCode} ตอนขอใบเสนอราคา ลด ${money(ME.referOff)} บาทเดือนแรก 👇\n${url}`;
+      try {
+        if (liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker')) {
+          const r = await liff.shareTargetPicker([{ type: 'text', text: msg }]);
+          if (r) alert('ส่งแล้ว ขอบคุณที่บอกต่อครับ 🙏');
+          return;
+        }
+      } catch (e) { /* ไปใช้ทางสำรอง */ }
+      liff.openWindow({ url: 'https://line.me/R/share?text=' + encodeURIComponent(msg), external: false });
+    };
+  }
+
   // ---------- ราคา ----------
   async function price() {
     const r = await api('packages');
-    h(`<div class="card"><h2>แพ็กเกจ</h2>
+    const ref = ME.code ? '' : savedRef();
+    h(`${ref ? `<div class="card refer"><b>🎁 เพื่อนแนะนำมา</b><p class="small">รหัส <b>${esc(ref)}</b> ใส่ให้แล้วในใบเสนอราคา ลด ${money(400)} บาทเดือนแรก</p></div>` : ''}
+      <div class="card"><h2>แพ็กเกจ</h2>
       ${r.packages.map((p) => pkgHtml(p, r.packages, r.promo)).join('')}
       <p class="muted small">ไม่มี VAT · 1 แพ็กเกจ = 1 แบรนด์</p></div>
       <div class="card"><h3>ได้อะไรบ้าง</h3><ul class="list">
@@ -169,6 +205,9 @@
       <label>ชื่อสำหรับออกบิล (ไม่บังคับ)<input id="billTo" maxlength="120" placeholder="เว้นว่าง = ใช้ชื่อแบรนด์"></label>
       <div class="lbl">เลือกแพ็กเกจ</div>
       ${r.packages.map((p, i) => pkgOpt(p, r.packages, r.promo, i === 0)).join('')}
+      <label id="refBox" ${cust ? 'hidden' : ''}>รหัสเพื่อนแนะนำ (ถ้ามี)<input id="ref" maxlength="10" value="${esc(cust ? '' : savedRef())}" placeholder="เช่น C7KQ2M" autocapitalize="characters">
+        <small class="muted">ลด ${money(ME.referOff || 400)} บาทเดือนแรก · ไม่รวมกับโปรอื่น ระบบเลือกราคาที่ถูกที่สุดให้</small></label>
+      ${cust && ME.credits > 0 ? `<p class="small ok" id="creditInfo">✨ ใช้ส่วนลดแนะนำเพื่อน ${money(ME.referReward)} บาทกับการต่ออายุครั้งนี้ (เหลือ ${ME.credits} สิทธิ์)</p>` : ''}
       <label class="opt"><input type="checkbox" id="wht"><span>ออกในนามนิติบุคคล หัก ณ ที่จ่าย 3%</span></label>
       <button class="btn" id="go">ขอใบเสนอราคา</button></div>`);
     tick();
@@ -177,6 +216,7 @@
     const sync = () => {
       document.getElementById('brandBox').hidden = !isNewBrand();
       const ri = document.getElementById('renewInfo'); if (ri) ri.hidden = isNewBrand();
+      const ci = document.getElementById('creditInfo'); if (ci) ci.hidden = isNewBrand();
     };
     document.querySelectorAll('input[name=pkg]').forEach((x) => x.onchange = sync);
     document.getElementById('go').onclick = async (ev) => {
@@ -185,7 +225,8 @@
         const nb = isNewBrand();
         const s = await api('quote', {
           brand: nb ? document.getElementById('brand').value : '', renew: !nb,
-          billTo: document.getElementById('billTo').value, pkg: pick(), wht: document.getElementById('wht').checked
+          billTo: document.getElementById('billTo').value, pkg: pick(), wht: document.getElementById('wht').checked,
+          ref: cust ? '' : document.getElementById('ref').value.trim().toUpperCase()
         });
         showSale(s.sale);
       } catch (e) { busy(btn, false); alert(e.message); }
@@ -194,7 +235,8 @@
   function showSale(s) {
     const paid = s.status === 'ชำระแล้ว';
     h(`<div class="card"><h2>${esc(s.brand)}</h2>
-      <div class="row"><span>${esc(s.pkg)}</span><b>${s.promo ? `<s class="muted small">${money(s.promo.normal)}</s> ` : ''}${money(s.full)}</b></div>
+      <div class="row"><span>${esc(s.pkg)}</span><b>${s.normal > s.full ? `<s class="muted small">${money(s.normal)}</s> ` : ''}${money(s.full)}</b></div>
+      ${s.normal > s.full && s.discLabel ? `<div class="row small"><span class="ok">${esc(s.discLabel)}</span><span class="ok">-${money(s.normal - s.full)}</span></div>` : ''}
       ${s.promo && !s.expired && s.status !== 'ชำระแล้ว' && s.status !== 'รอตรวจสลิป' ? `<p class="small warn">ราคาพิเศษ ต้องชำระภายใน <b data-cd>--:--:--</b></p>` : ''}
       ${Number(s.wht) > 0 ? `<div class="row"><span>หัก ณ ที่จ่าย 3%</span><b>-${money(s.wht)}</b></div>` : ''}
       <div class="row big"><span>ยอดโอน</span><b>${money(s.pay)} บาท</b></div>
@@ -310,7 +352,9 @@
       ${r.jobs.length ? r.jobs.map((j) => `<div class="job"><div><b>${esc(j.clip)}</b><div class="small muted">สั่ง ${esc(j.ordered)}${j.round ? ' · ได้คลิป ' + esc(j.round) : ''}</div></div>
         <div class="right"><span class="tag ${tagClass(j.status)}">${esc(j.status)}</span>
         ${j.canReview ? `<button class="btn small" onclick="go('review',{k:'${j.key}'})">ตรวจ</button>` : ''}</div></div>`).join('') : '<p class="muted">ยังไม่มีงาน</p>'}
-      </div><div class="card"><button class="btn" onclick="go('order')">สั่งงาน</button></div>`);
+      </div><div class="card"><button class="btn" onclick="go('order')">สั่งงาน</button></div>
+      ${Q.get('as') ? '' : referCard()}`);
+    bindRefer();
   }
   function tagClass(s) {
     if (/รอคุณตรวจ/.test(s)) return 't-red';
@@ -510,11 +554,13 @@
       <p class="small muted">นับเฉพาะบัญชีที่ยังไม่ได้ผูกกับแบรนด์</p></div>
       <div class="card"><h3>รอยืนยันการชำระ</h3>
       ${r.pending.length ? r.pending.map((s) => `<div class="job ${s.id === focus ? 'focus' : ''}"><div><b>${esc(s.brand)}</b>${s.renew ? ' (ต่ออายุ)' : ''}<div class="small muted">${esc(s.pkg)} · ${money(s.pay)} บาท · ${esc(s.lineName)} · ${esc(s.status)}</div>
+        ${s.disc ? `<div class="small ok">${esc(s.disc)}</div>` : ''}
+        ${s.refBy ? `<div class="small warn">แนะนำโดย ${esc(s.refBy)} · เช็กชื่อคนโอนว่าไม่ใช่ผู้แนะนำ</div>` : ''}
         ${s.slipUrl ? `<a class="small" href="${esc(s.slipUrl)}" target="_blank">ดูสลิป</a>` : ''}</div>
         <div class="right"><button class="btn small green" data-ok="${s.id}">ยืนยันยอด</button><button class="btn small ghost" data-no="${s.id}">ไม่ผ่าน</button></div></div>`).join('') : '<p class="muted">ไม่มี</p>'}
       </div>
       <div class="card"><h3>ลูกค้า · ลิงก์ผูกบัญชี LINE</h3>
-      ${r.customers.map((c) => `<div class="job"><div><b>${esc(c.code)}</b> ${esc(c.brand)}<div class="small muted">หมดอายุ ${esc(c.expiry || '-')} · ผูก LINE ${c.lineUsers} คน</div></div>
+      ${r.customers.map((c) => `<div class="job"><div><b>${esc(c.code)}</b> ${esc(c.brand)}<div class="small muted">หมดอายุ ${esc(c.expiry || '-')} · ผูก LINE ${c.lineUsers} คน · รหัสแนะนำ ${esc(c.refCode)}${c.active ? '' : ' (ใช้ได้เมื่อต่ออายุ)'}</div></div>
         <div class="right"><button class="btn small ghost" data-inv="${c.code}">ลิงก์ผูกบัญชี</button><button class="btn small ghost" data-as="${c.code}">ดูแบบลูกค้า</button></div></div>`).join('')}
       </div><div id="out"></div>`);
     document.getElementById('promoReset').onclick = async (ev) => { busy(ev.target, true, '…'); try { await api('adminPromoReset'); alert('ล้างแล้ว เปิดหน้าใหม่ = เริ่มนับ 12 ชม. ใหม่'); location.reload(); } catch (e) { busy(ev.target, false); alert(e.message); } };
