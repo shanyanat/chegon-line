@@ -1,0 +1,438 @@
+// Chegon LINE · หน้าเว็บใน LINE (LIFF) หน้าเดียว เปลี่ยนหน้าตาม ?p=
+(function () {
+  const $app = document.getElementById('app');
+  // ลิงก์ liff.line.me/<id>?p=...  ครั้งแรกค่ามาในรูป ?liff.state=%3Fp%3D... จึงอ่านหลัง liff.init() และแกะ liff.state เผื่อไว้
+  let Q = new URLSearchParams(location.search);
+  function readQuery() {
+    Q = new URLSearchParams(location.search);
+    const st = Q.get('liff.state');
+    if (st && !Q.get('p')) {
+      const inner = new URLSearchParams(st.replace(/^[^?]*\?/, ''));
+      inner.forEach((v, k) => Q.set(k, v));
+    }
+  }
+  let ID_TOKEN = '';
+  let ME = null;
+
+  // ---------- helpers ----------
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const h = (html) => { $app.innerHTML = html; window.scrollTo(0, 0); };
+  const money = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
+  const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB';
+  const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+
+  async function api(action, data) {
+    const body = Object.assign({ action, idToken: ID_TOKEN }, data || {});
+    if (ME && ME.admin && Q.get('as')) body.asCode = Q.get('as');
+    const r = await fetch(CFG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!j.ok) throw Object.assign(new Error(j.error || 'ไม่สำเร็จ'), { closed: j.closed });
+    return j;
+  }
+  function fail(e) {
+    h(`<div class="card"><h2>เกิดข้อผิดพลาด</h2><p>${esc(e.message || e)}</p>
+      <button class="btn ghost" onclick="location.reload()">ลองใหม่</button></div>`);
+  }
+  function busy(btn, on, label) {
+    if (!btn) return;
+    if (on) { btn.dataset.t = btn.textContent; btn.textContent = label || 'กำลังส่ง…'; btn.disabled = true; }
+    else { btn.textContent = btn.dataset.t || btn.textContent; btn.disabled = false; }
+  }
+  function go(p, extra) {
+    const q = new URLSearchParams(Object.assign({ p }, extra || {}));
+    if (Q.get('as')) q.set('as', Q.get('as'));
+    location.search = q.toString();
+  }
+  window.go = go;
+  function closeOrBack() { if (liff.isInClient()) liff.closeWindow(); else go('home'); }
+
+  // ---------- start ----------
+  async function start() {
+    try {
+      await liff.init({ liffId: CFG.LIFF_ID });
+      readQuery();
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      ID_TOKEN = liff.getIDToken();
+      ME = await api('me');
+      const pages = { home, price, quote, order, status, review, style, bind, admin };
+      await (pages[Q.get('p') || 'home'] || home)();
+    } catch (e) {
+      if (e.closed) h(`<div class="card center"><h2>ยังไม่เปิดให้บริการ</h2><p>ระบบกำลังทดสอบ ทักทีมงานในแชตได้เลยครับ</p></div>`);
+      else fail(e);
+    }
+  }
+
+  // ---------- หน้าแรก ----------
+  async function home() {
+    if (ME.code) {
+      h(`<div class="card"><h2>${esc(ME.brand)}</h2>
+        <p class="muted">รหัส ${esc(ME.code)}${ME.daysLeft != null ? ` · แพ็กเกจเหลือ <b>${ME.daysLeft}</b> วัน (ถึง ${esc(ME.expiry)})` : ''}</p>
+        <button class="btn" onclick="go('order')">สั่งงาน</button>
+        <button class="btn ghost" onclick="go('status')">งานของฉัน</button>
+        <button class="btn ghost" onclick="go('style')">ตั้งค่าสไตล์คลิป</button></div>
+        ${ME.admin ? '<div class="card"><button class="btn ghost" onclick="go(\'admin\')">หน้าแอดมิน</button></div>' : ''}`);
+    } else {
+      h(`<div class="card"><h2>สวัสดีครับ ${esc(ME.name)}</h2>
+        <p>Chegon Group รับตัดคลิปสั้นแนวตั้ง ส่งฟุตเทจมา เราตัดให้</p>
+        <button class="btn" onclick="go('price')">ดูราคา + ขอใบเสนอราคา</button></div>
+        ${ME.admin ? '<div class="card"><button class="btn ghost" onclick="go(\'admin\')">หน้าแอดมิน</button></div>' : ''}`);
+    }
+  }
+
+  // ---------- ราคา ----------
+  async function price() {
+    const r = await api('packages');
+    h(`<div class="card"><h2>แพ็กเกจ</h2>
+      ${r.packages.map((p) => `<div class="row"><span>${esc(p.name)}</span><b>${money(p.price)} บาท</b></div>`).join('')}
+      <p class="muted small">ไม่มี VAT · 1 แพ็กเกจ = 1 แบรนด์</p></div>
+      <div class="card"><h3>ได้อะไรบ้าง</h3><ul class="list">
+        <li>ตัดคลิปสั้นแนวตั้ง คลิปละไม่เกิน 1–1.5 นาที (พูดหน้ากล้อง / พูด + แทรกฟุตเทจ / เสียงบรรยาย + ฟุตเทจ)</li>
+        <li>ส่งงานสัปดาห์ละ 2 รอบ สูงสุดรอบละ 5 คลิป</li>
+        <li>สั่งงานและรับคลิปในไลน์นี้ ไม่ต้องใช้แอปอื่น</li>
+        <li>ตรวจคลิปภายใน 24 ชม. ไม่แจ้ง = อนุมัติ · จุดที่ทีมทำผิดแก้ให้ 1 รอบ · ปรับสไตล์ใช้ตั้งแต่คลิปถัดไป</li>
+      </ul><p class="muted small">ไม่รวม: โมชันกราฟิกหนัก เกรดสี งานด่วน คิดคอนเทนต์ เขียนสคริปต์</p>
+      <button class="btn" onclick="go('quote')">ขอใบเสนอราคา</button>
+      <a class="btn ghost" href="https://chegongroup.vercel.app/" target="_blank">ดูผลงานของเรา</a></div>`);
+  }
+
+  // ---------- ใบเสนอราคา + QR ----------
+  async function quote() {
+    const r = await api('mySale');
+    if (r.sale) return showSale(r.sale);
+    const renew = !!ME.code;
+    h(`<div class="card"><h2>${renew ? 'ต่ออายุแพ็กเกจ' : 'ขอใบเสนอราคา'}</h2>
+      ${renew ? `<p>แบรนด์ <b>${esc(ME.brand)}</b></p>` : `<label>ชื่อแบรนด์ (สะกดแบบที่อยากให้ขึ้นในคลิป)<input id="brand" maxlength="80"></label>`}
+      <label>ชื่อสำหรับออกบิล (ไม่บังคับ)<input id="billTo" maxlength="120" placeholder="เว้นว่าง = ใช้ชื่อแบรนด์"></label>
+      <div class="lbl">เลือกแพ็กเกจ</div>
+      ${r.packages.map((p, i) => `<label class="opt"><input type="radio" name="pkg" value="${p.id}" ${i === 0 ? 'checked' : ''}><span>${esc(p.name)}</span><b>${money(p.price)}</b></label>`).join('')}
+      <label class="opt"><input type="checkbox" id="wht"><span>ออกในนามนิติบุคคล หัก ณ ที่จ่าย 3%</span></label>
+      <button class="btn" id="go">ขอใบเสนอราคา</button></div>`);
+    document.getElementById('go').onclick = async (ev) => {
+      const btn = ev.target; busy(btn, true, 'กำลังสร้างใบเสนอราคา…');
+      try {
+        const s = await api('quote', {
+          brand: renew ? '' : document.getElementById('brand').value, renew,
+          billTo: document.getElementById('billTo').value,
+          pkg: document.querySelector('input[name=pkg]:checked').value, wht: document.getElementById('wht').checked
+        });
+        showSale(s.sale);
+      } catch (e) { busy(btn, false); alert(e.message); }
+    };
+  }
+  function showSale(s) {
+    const paid = s.status === 'ชำระแล้ว';
+    h(`<div class="card"><h2>${esc(s.brand)}</h2>
+      <div class="row"><span>${esc(s.pkg)}</span><b>${money(s.full)}</b></div>
+      ${Number(s.wht) > 0 ? `<div class="row"><span>หัก ณ ที่จ่าย 3%</span><b>-${money(s.wht)}</b></div>` : ''}
+      <div class="row big"><span>ยอดโอน</span><b>${money(s.pay)} บาท</b></div>
+      <a class="btn ghost" href="${esc(s.quoteUrl)}" target="_blank">เปิดใบเสนอราคา (PDF)</a></div>
+      ${s.status === 'รอตรวจสลิป' ? `<div class="card center"><h3>ได้รับสลิปแล้ว</h3><p>ทีมกำลังตรวจยอด ยืนยันแล้วจะแจ้งในแชต</p></div>` : ''}
+      ${s.qr ? `<div class="card center"><h3>สแกนจ่ายพร้อมเพย์</h3><div id="qr" class="qr"></div>
+        <p class="small muted">ยอด ${money(s.pay)} บาท ใส่ไว้ใน QR แล้ว</p>
+        ${s.status === 'สลิปไม่ผ่าน' ? '<p class="warn">สลิปก่อนหน้าตรวจไม่ผ่าน รบกวนส่งใหม่</p>' : ''}
+        <ol class="list"><li>บันทึกรูป QR หรือสแกนจากแอปธนาคาร</li><li>โอนแล้ว <b>ส่งรูปสลิปในแชตนี้</b></li><li>ทีมยืนยันแล้ว ระบบพาเริ่มใช้งานเอง</li></ol>
+        <button class="btn" id="tochat">ไปส่งสลิปในแชต</button>
+        <button class="btn ghost small" id="newq">ขอใบเสนอราคาใหม่</button></div>` : ''}
+      ${paid ? `<div class="card center"><h3>ชำระแล้ว ✅</h3><a class="btn" href="${esc(s.receiptUrl)}" target="_blank">ใบเสร็จ</a></div>` : ''}`);
+    if (s.qr) {
+      const q = qrcode(0, 'M'); q.addData(s.qr); q.make();
+      document.getElementById('qr').innerHTML = q.createImgTag(6, 12);
+      document.getElementById('tochat').onclick = closeOrBack;
+      const n = document.getElementById('newq');
+      if (n) n.onclick = () => { if (confirm('ยกเลิกใบนี้แล้วขอใบใหม่?')) renderQuoteForm(); };
+    }
+  }
+  async function renderQuoteForm() {
+    const r = await api('packages');
+    // ใช้ฟอร์มเดิมแต่ข้ามใบที่ค้าง (เซิร์ฟเวอร์ยกเลิกใบเก่าให้ตอนขอใบใหม่)
+    const renew = !!ME.code;
+    h(`<div class="card"><h2>ขอใบเสนอราคาใหม่</h2>
+      ${renew ? '' : '<label>ชื่อแบรนด์<input id="brand" maxlength="80"></label>'}
+      <label>ชื่อสำหรับออกบิล (ไม่บังคับ)<input id="billTo" maxlength="120"></label>
+      ${r.packages.map((p, i) => `<label class="opt"><input type="radio" name="pkg" value="${p.id}" ${i === 0 ? 'checked' : ''}><span>${esc(p.name)}</span><b>${money(p.price)}</b></label>`).join('')}
+      <label class="opt"><input type="checkbox" id="wht"><span>หัก ณ ที่จ่าย 3%</span></label>
+      <button class="btn" id="go">ขอใบเสนอราคา</button></div>`);
+    document.getElementById('go').onclick = async (ev) => {
+      busy(ev.target, true);
+      try {
+        const s = await api('quote', { brand: renew ? '' : document.getElementById('brand').value, renew, billTo: document.getElementById('billTo').value,
+          pkg: document.querySelector('input[name=pkg]:checked').value, wht: document.getElementById('wht').checked });
+        showSale(s.sale);
+      } catch (e) { busy(ev.target, false); alert(e.message); }
+    };
+  }
+
+  // ---------- สั่งงาน ----------
+  const MODES = ['พูดหน้ากล้อง', 'พูด + แทรกฟุตเทจ', 'เสียงบรรยาย + ฟุตเทจ'];
+  async function order() {
+    if (!ME.code) return notCustomer();
+    h(`<div class="card"><h2>สั่งงาน 1 คลิป</h2>
+      <label>ชื่อคลิป (ไม่บังคับ)<input id="clip" maxlength="80" placeholder="เว้นว่าง = ตั้งชื่อตามวันที่ให้"></label>
+      <div class="lbl">แนวคลิป (ไม่บังคับ ไม่เลือก = ทีมดูจากไฟล์)</div>
+      <div class="chips" id="modes">${MODES.map((m, i) => `<button class="chip" data-i="${i}">${m}</button>`).join('')}</div>
+      <label>หมายเหตุ (ไม่บังคับ)<textarea id="note" rows="2" placeholder="เช่น แม่แบบ 2 · ราคาโปร 199 · ช็อตที่ต้องใช้"></textarea></label>
+      <div class="lbl">ไฟล์ของคลิปนี้ (คลิปหน้ากล้อง เสียง ฟุตเทจ รูป)</div>
+      <label class="drop"><input type="file" id="files" multiple hidden><span id="pick">แตะเพื่อเลือกไฟล์</span></label>
+      <div id="flist" class="small muted"></div>
+      <p class="small muted">ไฟล์ใหญ่ใช้ Wi-Fi จะเร็วกว่า · ระหว่างอัป เปิดหน้านี้ค้างไว้ อย่าสลับแอปหรือปิดจอ</p>
+      <button class="btn" id="send" disabled>ส่งงาน</button></div>`);
+    let mode = -1, files = [];
+    document.querySelectorAll('#modes .chip').forEach((b) => b.onclick = () => {
+      const on = !b.classList.contains('on');
+      document.querySelectorAll('#modes .chip').forEach((x) => x.classList.remove('on'));
+      if (on) { b.classList.add('on'); mode = +b.dataset.i; } else mode = -1;
+    });
+    document.getElementById('files').onchange = (e) => {
+      files = Array.from(e.target.files || []);
+      const total = files.reduce((a, f) => a + f.size, 0);
+      document.getElementById('pick').textContent = files.length ? `เลือกแล้ว ${files.length} ไฟล์ (${fmtBytes(total)}) · แตะเพื่อเปลี่ยน` : 'แตะเพื่อเลือกไฟล์';
+      document.getElementById('flist').innerHTML = files.map((f) => esc(f.name) + ' · ' + fmtBytes(f.size)).join('<br>');
+      document.getElementById('send').disabled = !files.length;
+    };
+    document.getElementById('send').onclick = () => sendOrder(files, mode);
+  }
+
+  async function sendOrder(files, mode) {
+    const clipIn = document.getElementById('clip').value;
+    const note = document.getElementById('note').value;
+    const total = files.reduce((a, f) => a + f.size, 0);
+    h(`<div class="card"><h2>กำลังส่งงาน</h2><p id="stage">เตรียมช่องอัปไฟล์…</p>
+      <div class="bar"><div id="bar"></div></div><p id="pct" class="small muted"></p>
+      <p class="warn small">เปิดหน้านี้ค้างไว้จนขึ้นว่า "รับงานแล้ว"</p></div>`);
+    let lock = null;
+    try { if (navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    const leave = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', leave);
+    try {
+      const init = await api('uploadInit', { clip: clipIn, origin: location.origin, files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })) });
+      let doneBytes = 0;
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        document.getElementById('stage').textContent = `อัปไฟล์ ${i + 1}/${files.length}: ${f.name}`;
+        await Uploader.uploadFile(f, init.sessions[i].url, (off, size, msg) => {
+          const pct = total ? Math.floor(((doneBytes + off) / total) * 100) : 100;
+          document.getElementById('bar').style.width = pct + '%';
+          document.getElementById('pct').textContent = msg || `${pct}% · ${fmtBytes(doneBytes + off)} / ${fmtBytes(total)}`;
+        });
+        doneBytes += f.size;
+      }
+      document.getElementById('stage').textContent = 'อัปครบแล้ว กำลังส่งงานเข้าคิว…';
+      const r = await api('orderSubmit', { folderId: init.folderId, mode, note });
+      window.removeEventListener('beforeunload', leave);
+      h(`<div class="card center"><h2>รับงานแล้ว ✅</h2><p><b>${esc(r.clip)}</b> · ${r.files} ไฟล์</p>
+        <p class="big">${r.round ? 'ได้คลิป: ' + esc(r.round) : esc(r.status)}</p>
+        <button class="btn" onclick="go('order')">สั่งคลิปถัดไป</button>
+        <button class="btn ghost" onclick="go('status')">งานของฉัน</button></div>`);
+      try { if (liff.isInClient()) await liff.sendMessages([{ type: 'text', text: 'ส่งงานแล้ว: ' + r.clip }]); } catch (e) {}
+    } catch (e) {
+      window.removeEventListener('beforeunload', leave);
+      fail(e);
+    } finally { try { lock && lock.release(); } catch (e) {} }
+  }
+
+  // ---------- งานของฉัน ----------
+  async function status() {
+    if (!ME.code) return notCustomer();
+    const r = await api('status');
+    const warn = r.daysLeft != null && r.daysLeft <= 7;
+    h(`<div class="card"><h2>${esc(r.brand)}</h2>
+      <div class="row"><span>แพ็กเกจเหลือ</span><b class="${warn ? 'warn' : ''}">${r.daysLeft != null ? r.daysLeft + ' วัน' : '-'}</b></div>
+      <div class="row"><span>หมดอายุ</span><b>${esc(r.expiry || '-')}</b></div>
+      <div class="row"><span>วันส่งงาน</span><b>${esc(r.rounds)}</b></div>
+      ${warn ? `<button class="btn" onclick="go('quote')">ต่ออายุแพ็กเกจ</button>` : ''}</div>
+      <div class="card"><h3>งานล่าสุด</h3>
+      ${r.jobs.length ? r.jobs.map((j) => `<div class="job"><div><b>${esc(j.clip)}</b><div class="small muted">สั่ง ${esc(j.ordered)}${j.round ? ' · ได้คลิป ' + esc(j.round) : ''}</div></div>
+        <div class="right"><span class="tag ${tagClass(j.status)}">${esc(j.status)}</span>
+        ${j.canReview ? `<button class="btn small" onclick="go('review',{k:'${j.key}'})">ตรวจ</button>` : ''}</div></div>`).join('') : '<p class="muted">ยังไม่มีงาน</p>'}
+      </div><div class="card"><button class="btn" onclick="go('order')">สั่งงาน</button></div>`);
+  }
+  function tagClass(s) {
+    if (/รอคุณตรวจ/.test(s)) return 't-red';
+    if (/อนุมัติ|ส่งแล้ว/.test(s)) return 't-green';
+    if (/แก้/.test(s)) return 't-orange';
+    if (/กำลังตัด/.test(s)) return 't-blue';
+    return '';
+  }
+
+  // ---------- ตรวจคลิป ----------
+  async function review() {
+    if (!ME.code) return notCustomer();
+    const r = await api('review', { k: Q.get('k') });
+    const open = r.state === 'รอตรวจ';
+    h(`<div class="card"><h2>${esc(r.clip)}</h2>
+      ${r.times > 1 ? '<p class="tag t-orange">คลิปที่แก้แล้ว</p>' : ''}
+      ${r.embed ? `<div class="video"><iframe src="${esc(r.embed)}" allow="autoplay" allowfullscreen></iframe></div>` : ''}
+      <a class="small" href="${esc(r.link)}" target="_blank">เปิดคลิปใน Google Drive / ดาวน์โหลด</a>
+      ${open ? `<p class="muted small">ปิดงานอัตโนมัติ ${esc(r.deadline)} (ไม่กดอะไร = อนุมัติ)</p>` : `<p class="tag ${r.state === 'อนุมัติแล้ว' ? 't-green' : 't-orange'}">${esc(r.state)}${r.approvedBy ? ' · ' + esc(r.approvedBy) : ''}</p>`}
+      </div>
+      ${open ? `<div class="card">
+        <button class="btn green" id="ok">✅ อนุมัติ</button>
+        <button class="btn ghost" id="fix">🔧 มีจุดผิด</button>
+        <button class="btn ghost" id="tip">💡 คำแนะนำสำหรับคลิปถัดไป (ไม่บังคับ)</button></div>`
+      : `<div class="card"><button class="btn ghost" id="tip">💡 คำแนะนำสำหรับคลิปถัดไป (ไม่บังคับ)</button></div>`}`);
+    const ok = document.getElementById('ok');
+    if (ok) ok.onclick = async () => { busy(ok, true); try { await api('approve', { k: r.key }); done('อนุมัติแล้ว ขอบคุณครับ 🙏'); } catch (e) { busy(ok, false); alert(e.message); } };
+    const fx = document.getElementById('fix');
+    if (fx) fx.onclick = () => fixForm(r);
+    document.getElementById('tip').onclick = () => tipForm(r);
+  }
+
+  function fixForm(r) {
+    const pts = [];
+    const draw = () => {
+      h(`<div class="card"><h2>🔧 จุดที่ผิด</h2><p class="small muted">${esc(r.clip)} · ส่งรวมครั้งเดียวทุกจุด (แก้ให้ 1 รอบ)</p>
+        ${r.embed ? `<div class="video"><iframe src="${esc(r.embed)}" allowfullscreen></iframe></div>` : ''}
+        <div id="pts">${pts.map((p, i) => `<div class="pt"><b>${mmss(p.sec)}</b> · ${esc(p.cat)}${p.text ? ' · ' + esc(p.text) : ''} <a href="#" data-del="${i}">ลบ</a></div>`).join('') || '<p class="muted small">ยังไม่มีจุด</p>'}</div></div>
+        <div class="card"><h3>เพิ่มจุด</h3>
+        <div class="lbl">นาทีที่ผิด (ดูเวลาในคลิปด้านบน)</div>
+        <div class="time"><button data-d="-10">-10</button><button data-d="-1">-1</button><span id="t">0:00</span><button data-d="1">+1</button><button data-d="10">+10</button></div>
+        <div class="lbl">ผิดเรื่องอะไร</div>
+        <div class="chips" id="cats">${r.fixCats.map((c) => `<button class="chip">${esc(c)}</button>`).join('')}</div>
+        <label>อธิบายเพิ่ม (ไม่บังคับ)<input id="ptxt" maxlength="300" placeholder="เช่น ราคาที่ถูกคือ 199"></label>
+        <button class="btn ghost" id="add">+ เพิ่มจุดนี้</button></div>
+        <div class="card"><button class="btn" id="sendfix" ${pts.length ? '' : 'disabled'}>ส่งจุดแก้ (${pts.length} จุด)</button>
+        <button class="btn ghost" onclick="location.reload()">ยกเลิก</button></div>`);
+      let sec = 0, cat = '';
+      document.querySelectorAll('.time button').forEach((b) => b.onclick = () => { sec = Math.max(0, sec + +b.dataset.d); document.getElementById('t').textContent = mmss(sec); });
+      document.querySelectorAll('#cats .chip').forEach((b) => b.onclick = () => { document.querySelectorAll('#cats .chip').forEach((x) => x.classList.remove('on')); b.classList.add('on'); cat = b.textContent; });
+      document.querySelectorAll('[data-del]').forEach((a) => a.onclick = (e) => { e.preventDefault(); pts.splice(+a.dataset.del, 1); draw(); });
+      document.getElementById('add').onclick = () => {
+        if (!cat) return alert('เลือกว่าผิดเรื่องอะไร');
+        pts.push({ sec, cat, text: document.getElementById('ptxt').value.trim() }); draw();
+      };
+      document.getElementById('sendfix').onclick = async (e) => {
+        if (!confirm('ส่ง ' + pts.length + ' จุดให้ทีมแก้? (ส่งได้ครั้งเดียว)')) return;
+        busy(e.target, true);
+        try { await api('fix', { k: r.key, points: pts }); done('ส่งจุดแก้แล้ว ทีมแก้เสร็จจะส่งให้ตรวจอีกครั้งในแชต'); }
+        catch (err) { busy(e.target, false); alert(err.message); }
+      };
+    };
+    draw();
+  }
+
+  function tipForm(r) {
+    const groups = {};
+    r.suggestOptions.forEach((s) => { (groups[s.group] = groups[s.group] || []).push(s); });
+    h(`<div class="card"><h2>💡 คำแนะนำสำหรับคลิปถัดไป</h2>
+      <p class="small muted">ไม่บังคับ · เลือกเฉพาะที่อยากให้ต่าง ไม่เลือก = ทำแบบเดิม · ใช้ตั้งแต่คลิปถัดไป</p>
+      ${Object.keys(groups).map((g) => `<div class="lbl">${esc(g)}</div>${groups[g].map((s) => `
+        <label class="opt tip"><input type="checkbox" value="${s.id}" data-not="${s.not || ''}"><span><b>${esc(s.label)}</b><br><small>${esc(s.means)}</small></span></label>`).join('')}`).join('')}
+      <label>อื่นๆ พิมพ์บอกได้ (ไม่บังคับ)<textarea id="tiptxt" rows="3" maxlength="500"></textarea></label>
+      <p class="small muted">ข้อที่พิมพ์เอง ทีมจะอ่านแล้วคุยกับคุณในแชตว่าปรับได้แค่ไหน</p>
+      <button class="btn" id="sendtip">ส่งคำแนะนำ</button>
+      <button class="btn ghost" onclick="location.reload()">กลับ</button></div>`);
+    document.querySelectorAll('.tip input').forEach((c) => c.onchange = () => {
+      if (c.checked && c.dataset.not) { const o = document.querySelector('.tip input[value="' + c.dataset.not + '"]'); if (o) o.checked = false; }
+    });
+    document.getElementById('sendtip').onclick = async (e) => {
+      const picks = Array.from(document.querySelectorAll('.tip input:checked')).map((c) => c.value);
+      const text = document.getElementById('tiptxt').value;
+      if (!picks.length && !text.trim()) return alert('เลือกอย่างน้อย 1 ข้อ หรือพิมพ์คำแนะนำ');
+      busy(e.target, true);
+      try { await api('suggest', { k: r.key, picks, text }); done('บันทึกแล้ว ทีมจะใช้ตั้งแต่คลิปถัดไป'); }
+      catch (err) { busy(e.target, false); alert(err.message); }
+    };
+  }
+
+  function done(msg) {
+    h(`<div class="card center"><h2>${esc(msg)}</h2><button class="btn" onclick="go('status')">งานของฉัน</button>
+      ${liff.isInClient() ? '<button class="btn ghost" onclick="liff.closeWindow()">ปิด</button>' : ''}</div>`);
+  }
+
+  // ---------- ตั้งค่าสไตล์ ----------
+  async function style() {
+    if (!ME.code) return notCustomer();
+    const SUBS = [
+      { id: 'A · ทีละ 1–2 คำ ตัวใหญ่ คำเน้นสีเหลือง', cls: 's1', demo: 'ส่งปุ๊บ <i>ตัดปั๊บ</i>' },
+      { id: 'B · ทั้งประโยค ตัวขาวขอบดำ อ่านง่าย', cls: 's2', demo: 'ส่งฟุตเทจมา เราตัดให้' },
+      { id: 'C · ทั้งประโยค แถบพื้นหลังสี แบรนด์จัด', cls: 's3', demo: 'ส่งฟุตเทจมา เราตัดให้' }
+    ];
+    const pick = (name, opts) => `<div class="chips" data-name="${name}">${opts.map((o) => `<button class="chip">${esc(o)}</button>`).join('')}</div>`;
+    h(`<div class="card"><h2>ตั้งค่าสไตล์คลิป</h2><p class="small muted">แตะเลือก ข้อไหนไม่แน่ใจข้ามได้ ทีมเลือกให้</p>
+      <div class="lbl">1. แบบซับ</div>
+      ${SUBS.map((s) => `<label class="sub"><input type="radio" name="sub" value="${esc(s.id)}"><div class="demo ${s.cls}"><span>${s.demo}</span></div><small>${esc(s.id)}</small></label>`).join('')}
+      <div class="lbl">2. จังหวะตัด</div>${pick('pace', ['เร็ว กระชับ (ตัดช่วงเงียบเกือบหมด)', 'สบายๆ (เว้นจังหวะหายใจ)'])}
+      <div class="lbl">3. เพลงประกอบ</div>${pick('music', ['ใส่เพลงเบาๆ', 'ไม่ใส่เพลง'])}
+      <div class="lbl">4. เสียงเอฟเฟกต์</div>${pick('sfx', ['ใส่ตามจังหวะ', 'ใส่น้อยๆ', 'ไม่ใส่'])}
+      <label>5. ข้อความชวนท้ายคลิป (ไม่บังคับ)<input id="cta" maxlength="200" placeholder="เช่น กดตะกร้าได้เลย / ทักแชท"></label>
+      <label>6. คำที่ต้องสะกดแบบเฉพาะ / คำต้องห้าม (ไม่บังคับ)<input id="words" maxlength="300"></label>
+      <label>7. ลิงก์คลิปตัวอย่างที่ชอบ (ไม่บังคับ)<input id="ref" maxlength="300" placeholder="ลิงก์ TikTok / Reels"></label>
+      <div class="lbl">8. โลโก้ (ไม่บังคับ)</div><label class="drop"><input type="file" id="logo" accept="image/*" hidden><span id="lname">แตะเพื่อเลือกรูปโลโก้</span></label>
+      <button class="btn" id="save">บันทึก</button></div>`);
+    const val = {};
+    document.querySelectorAll('.chips[data-name]').forEach((g) => g.querySelectorAll('.chip').forEach((b) => b.onclick = () => {
+      g.querySelectorAll('.chip').forEach((x) => x.classList.remove('on')); b.classList.add('on'); val[g.dataset.name] = b.textContent;
+    }));
+    let logo = null;
+    document.getElementById('logo').onchange = (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      if (f.size > 8 * 1024 * 1024) return alert('ไฟล์ใหญ่เกิน 8 MB');
+      const rd = new FileReader(); rd.onload = () => { logo = { name: f.name, type: f.type, data: rd.result }; document.getElementById('lname').textContent = f.name; }; rd.readAsDataURL(f);
+    };
+    document.getElementById('save').onclick = async (e) => {
+      const sub = document.querySelector('input[name=sub]:checked');
+      const picks = Object.assign({}, val, { sub: sub ? sub.value : '', cta: document.getElementById('cta').value, words: document.getElementById('words').value, ref: document.getElementById('ref').value });
+      busy(e.target, true);
+      try { await api('style', { picks, logo }); done('บันทึกสไตล์แล้ว กด "สั่งงาน" ในเมนูได้เลย'); }
+      catch (err) { busy(e.target, false); alert(err.message); }
+    };
+  }
+
+  // ---------- ผูกบัญชี (ลิงก์จากทีม) ----------
+  async function bind() {
+    try {
+      const r = await api('bind', { t: Q.get('t') });
+      h(`<div class="card center"><h2>ผูกบัญชีแล้ว ✅</h2><p>แบรนด์ <b>${esc(r.brand)}</b></p>
+        <p class="small muted">ต่อไปกดเมนูด้านล่างของแชตเพื่อสั่งงานและดูงาน</p>
+        <button class="btn" onclick="go('style')">ตั้งค่าสไตล์คลิป</button><button class="btn ghost" onclick="go('order')">สั่งงาน</button></div>`);
+    } catch (e) { fail(e); }
+  }
+
+  // ---------- แอดมิน ----------
+  async function admin() {
+    if (!ME.admin) return fail(new Error('ไม่มีสิทธิ์'));
+    const r = await api('adminHome');
+    const focus = Q.get('sale');
+    h(`<div class="card"><h2>แอดมิน</h2>
+      <p>โหมด: <b class="${r.testMode ? 'warn' : ''}">${r.testMode ? 'ทดสอบ (ลูกค้ายังไม่เห็น)' : 'ใช้งานจริง'}</b></p>
+      ${r.promptPayReady ? '' : '<p class="warn small">ยังไม่ได้ใส่ PROMPTPAY_ID ใน Script Properties</p>'}
+      <div class="lbl">สลับเมนูของฉัน (ทดสอบ)</div>
+      <button class="btn ghost small" data-menu="customer">เมนูลูกค้า</button><button class="btn ghost small" data-menu="prospect">เมนูคนทั่วไป</button></div>
+      <div class="card"><h3>รอยืนยันการชำระ</h3>
+      ${r.pending.length ? r.pending.map((s) => `<div class="job ${s.id === focus ? 'focus' : ''}"><div><b>${esc(s.brand)}</b>${s.renew ? ' (ต่ออายุ)' : ''}<div class="small muted">${esc(s.pkg)} · ${money(s.pay)} บาท · ${esc(s.lineName)} · ${esc(s.status)}</div>
+        ${s.slipUrl ? `<a class="small" href="${esc(s.slipUrl)}" target="_blank">ดูสลิป</a>` : ''}</div>
+        <div class="right"><button class="btn small green" data-ok="${s.id}">ยืนยันยอด</button><button class="btn small ghost" data-no="${s.id}">ไม่ผ่าน</button></div></div>`).join('') : '<p class="muted">ไม่มี</p>'}
+      </div>
+      <div class="card"><h3>ลูกค้า · ลิงก์ผูกบัญชี LINE</h3>
+      ${r.customers.map((c) => `<div class="job"><div><b>${esc(c.code)}</b> ${esc(c.brand)}<div class="small muted">หมดอายุ ${esc(c.expiry || '-')} · ผูก LINE ${c.lineUsers} คน</div></div>
+        <div class="right"><button class="btn small ghost" data-inv="${c.code}">ลิงก์ผูกบัญชี</button><button class="btn small ghost" data-as="${c.code}">ดูแบบลูกค้า</button></div></div>`).join('')}
+      </div><div id="out"></div>`);
+    document.querySelectorAll('[data-menu]').forEach((b) => b.onclick = async () => { busy(b, true, '…'); try { await api('adminMenu', { kind: b.dataset.menu }); busy(b, false); alert('เปลี่ยนเมนูแล้ว กลับไปดูในแชต'); } catch (e) { busy(b, false); alert(e.message); } });
+    document.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => {
+      if (!confirm('ยืนยันว่าเงินเข้าแล้ว? ระบบจะสร้างลูกค้า/ต่ออายุ ส่งใบเสร็จ และแจ้งลูกค้าทันที')) return;
+      busy(b, true); try { const x = await api('adminConfirmSale', { id: b.dataset.ok }); alert('เรียบร้อย รหัสลูกค้า ' + x.code); location.reload(); } catch (e) { busy(b, false); alert(e.message); }
+    });
+    document.querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => {
+      const reason = prompt('เหตุผล (ลูกค้าจะเห็น) เช่น ยอดไม่ตรง', 'ยอดไม่ตรง'); if (reason === null) return;
+      busy(b, true); try { await api('adminRejectSale', { id: b.dataset.no, reason }); location.reload(); } catch (e) { busy(b, false); alert(e.message); }
+    });
+    document.querySelectorAll('[data-inv]').forEach((b) => b.onclick = async () => {
+      busy(b, true, '…');
+      try {
+        const x = await api('adminInvite', { code: b.dataset.inv }); busy(b, false);
+        document.getElementById('out').innerHTML = `<div class="card"><h3>ลิงก์ผูกบัญชี: ${esc(x.brand)}</h3><p class="small muted">ส่งให้ลูกค้ากดในไลน์ ใช้ได้ 14 วัน</p>
+          <textarea rows="3" onclick="this.select()">${esc(x.url)}</textarea></div>`;
+        document.getElementById('out').scrollIntoView();
+      } catch (e) { busy(b, false); alert(e.message); }
+    });
+    document.querySelectorAll('[data-as]').forEach((b) => b.onclick = () => { location.search = '?p=status&as=' + b.dataset.as; });
+  }
+
+  function notCustomer() {
+    h(`<div class="card center"><h2>บัญชีนี้ยังไม่ได้ผูกกับแบรนด์</h2>
+      <p>ลูกค้าเดิม: ขอลิงก์ผูกบัญชีจากทีมงานในแชต<br>ลูกค้าใหม่: ดูราคาและขอใบเสนอราคาได้เลย</p>
+      <button class="btn" onclick="go('price')">ดูราคา</button></div>`);
+  }
+
+  start();
+})();

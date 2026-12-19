@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ทดสอบอัปโหลด</title>
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <main><div class="card">
+    <h2>ทดสอบอัปไฟล์ใหญ่ (ภายในทีม)</h2>
+    <p class="small muted">ไฟล์ไปลงโฟลเดอร์ _ทดสอบอัปโหลด ของทีม · ใช้ได้ช่วงทดสอบเท่านั้น</p>
+    <input type="file" id="f">
+    <button class="btn" id="go">อัป</button>
+    <div class="bar"><div id="bar"></div></div>
+    <pre id="log" class="small"></pre>
+  </div></main>
+  <script src="config.js?v=1"></script>
+  <script src="upload.js?v=1"></script>
+  <script>
+    const log = (m) => { document.getElementById('log').textContent += m + '\n'; };
+    document.getElementById('go').onclick = async () => {
+      const f = document.getElementById('f').files[0];
+      if (!f) return;
+      const t0 = Date.now();
+      try {
+        const r = await fetch(CFG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'spikeInit', name: f.name, size: f.size, type: f.type, origin: location.origin }) });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.error);
+        let seen = false;
+        Uploader.onRange = (rg) => { if (!seen) { seen = true; log('Range header ที่อ่านได้: ' + (rg === null ? 'อ่านไม่ได้ (null)' : rg)); } };
+        log('ได้ session แล้ว (' + ((Date.now() - t0) / 1000).toFixed(1) + ' วิ)');
+        await Uploader.uploadFile(f, j.session.url, (off, size, msg) => {
+          document.getElementById('bar').style.width = Math.floor(off / size * 100) + '%';
+          if (msg) log(msg + ' @' + off);
+        });
+        const sec = (Date.now() - t0) / 1000;
+        log('เสร็จ ' + (f.size / 1e6).toFixed(1) + ' MB ใน ' + sec.toFixed(0) + ' วิ (' + (f.size / 1e6 / sec).toFixed(2) + ' MB/วิ)');
+      } catch (e) { log('ผิดพลาด: ' + e.message); }
+    };
+  </script>
+</body>
+</html>
