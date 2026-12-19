@@ -54,6 +54,7 @@
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
       ID_TOKEN = liff.getIDToken();
       ME = await api('me');
+      if (ME.promo) promoBar(ME.promo);
       const pages = { home, price, quote, order, status, review, style, bind, admin };
       await (pages[Q.get('p') || 'home'] || home)();
     } catch (e) {
@@ -83,7 +84,7 @@
   async function price() {
     const r = await api('packages');
     h(`<div class="card"><h2>แพ็กเกจ</h2>
-      ${r.packages.map((p) => `<div class="row"><span>${esc(p.name)}</span><b>${money(p.price)} บาท</b></div>`).join('')}
+      ${r.packages.map((p) => pkgHtml(p, r.packages, r.promo)).join('')}
       <p class="muted small">ไม่มี VAT · 1 แพ็กเกจ = 1 แบรนด์</p></div>
       <div class="card"><h3>ได้อะไรบ้าง</h3><ul class="list">
         <li>ตัดคลิปสั้นแนวตั้ง คลิปละไม่เกิน 1–1.5 นาที (พูดหน้ากล้อง / พูด + แทรกฟุตเทจ / เสียงบรรยาย + ฟุตเทจ)</li>
@@ -93,27 +94,98 @@
       </ul><p class="muted small">ไม่รวม: โมชันกราฟิกหนัก เกรดสี งานด่วน คิดคอนเทนต์ เขียนสคริปต์</p>
       <button class="btn" onclick="go('quote')">ขอใบเสนอราคา</button>
       <a class="btn ghost" href="https://chegongroup.vercel.app/" target="_blank">ดูผลงานของเรา</a></div>`);
+    tick();
+  }
+
+  // ---------- ป้ายแพ็กเกจ + ราคาพิเศษ ----------
+  // ป้าย: 3 เดือน = คุ้มสุด (เฉลี่ยต่อเดือน) · 1 เดือน = 🔥 · ราคาพิเศษขีดฆ่าราคาปกติ (ราคาจริงคิดที่เซิร์ฟเวอร์)
+  function pkgInfo(p, all, promo) {
+    const base = all.filter((x) => x.months === 1 && !x.existingOnly)[0];
+    const promoOn = promo && promo.pkg === p.id;
+    let tag = '', sub = '';
+    if (p.months > 1 && base) {
+      const per = Math.round(p.price / p.months), save = base.price * p.months - p.price;
+      tag = '<span class="tag t-gold">👑 คุ้มสุด</span>';
+      sub = `เฉลี่ยเดือนละ ${money(per)} บาท${save > 0 ? ` · ประหยัด ${money(save)} บาท` : ''}`;
+    } else if (p.existingOnly) {
+      sub = 'สำหรับลูกค้าเดิม เพิ่มอีก 1 แบรนด์';
+    } else {
+      tag = '<span class="tag t-hot">🔥 ยอดนิยม</span>';
+      sub = promoOn ? `${esc(promo.label)} · หมดใน <b data-cd>--:--:--</b>` : 'เริ่มได้ทันที ไม่ผูกมัด';
+    }
+    const priceHtml = promoOn ? `<s class="muted small">${money(p.price)}</s> ${money(promo.price)}` : money(p.price);
+    return { tag, sub, priceHtml };
+  }
+  function pkgHtml(p, all, promo) {
+    const i = pkgInfo(p, all, promo);
+    return `<div class="pkg"><div class="row"><span>${esc(p.name)} ${i.tag}</span><b>${i.priceHtml} บาท</b></div>
+      ${i.sub ? `<div class="small muted pkgsub">${i.sub}</div>` : ''}</div>`;
+  }
+  function pkgOpt(p, all, promo, checked) {
+    const i = pkgInfo(p, all, promo);
+    return `<label class="opt"><input type="radio" name="pkg" value="${p.id}" ${checked ? 'checked' : ''}><span>${esc(p.name)} ${i.tag}
+      ${i.sub ? `<small class="pkgsub">${i.sub}</small>` : ''}</span><b>${i.priceHtml}</b></label>`;
+  }
+  // นับถอยหลังแบบเรียลไทม์ อิงเวลาของเซิร์ฟเวอร์ (นาฬิกามือถือผิดก็ไม่เพี้ยน)
+  let PROMO = null, TICK = 0;
+  function promoBar(pr) {
+    PROMO = Object.assign({ off: pr.now - Date.now() }, pr);
+    const bar = document.createElement('div');
+    bar.className = 'promobar';
+    bar.innerHTML = `<div>🎁 <b>${esc(pr.label)}</b> 1 เดือน <s>${money(pr.normal)}</s> <b>${money(pr.price)}</b> บาท</div>
+      <div class="cdwrap">หมดใน <b data-cd>--:--:--</b></div>`;
+    bar.onclick = () => { if ((Q.get('p') || 'home') !== 'quote') go('quote'); };
+    document.body.appendChild(bar);
+    document.body.classList.add('has-promo');
+    tick();
+    TICK = setInterval(tick, 1000);
+  }
+  function tick() {
+    if (!PROMO) return;
+    const left = Math.max(0, PROMO.deadline - (Date.now() + PROMO.off));
+    const t = Math.floor(left / 1000);
+    const txt = String(Math.floor(t / 3600)).padStart(2, '0') + ':' + String(Math.floor(t / 60) % 60).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+    document.querySelectorAll('[data-cd]').forEach((el) => { el.textContent = txt; });
+    if (left <= 0) {
+      clearInterval(TICK); PROMO = null;
+      const bar = document.querySelector('.promobar'); if (bar) bar.remove();
+      document.body.classList.remove('has-promo');
+      if (['price', 'quote'].indexOf(Q.get('p')) !== -1) location.reload();
+    }
   }
 
   // ---------- ใบเสนอราคา + QR ----------
   async function quote() {
     const r = await api('mySale');
     if (r.sale) return showSale(r.sale);
-    const renew = !!ME.code;
-    h(`<div class="card"><h2>${renew ? 'ต่ออายุแพ็กเกจ' : 'ขอใบเสนอราคา'}</h2>
-      ${renew ? `<p>แบรนด์ <b>${esc(ME.brand)}</b></p>` : `<label>ชื่อแบรนด์ (สะกดแบบที่อยากให้ขึ้นในคลิป)<input id="brand" maxlength="80"></label>`}
+    quoteForm(r, false);
+  }
+  // ฟอร์มขอใบเสนอราคา (ใช้ทั้งครั้งแรกและขอใบใหม่) · ลูกค้าเดิม: 1/3 เดือน = ต่ออายุ, แบรนด์ที่ 2 = ใส่ชื่อแบรนด์ใหม่
+  function quoteForm(r, again) {
+    const cust = !!ME.code;
+    h(`<div class="card"><h2>${again ? 'ขอใบเสนอราคาใหม่' : cust ? 'ต่ออายุ / เพิ่มแบรนด์' : 'ขอใบเสนอราคา'}</h2>
+      ${cust ? `<p id="renewInfo">แบรนด์ <b>${esc(ME.brand)}</b></p>` : ''}
+      <label id="brandBox" ${cust ? 'hidden' : ''}>${cust ? 'ชื่อแบรนด์ใหม่' : 'ชื่อแบรนด์'} (สะกดแบบที่อยากให้ขึ้นในคลิป)<input id="brand" maxlength="80"></label>
       <label>ชื่อสำหรับออกบิล (ไม่บังคับ)<input id="billTo" maxlength="120" placeholder="เว้นว่าง = ใช้ชื่อแบรนด์"></label>
       <div class="lbl">เลือกแพ็กเกจ</div>
-      ${r.packages.map((p, i) => `<label class="opt"><input type="radio" name="pkg" value="${p.id}" ${i === 0 ? 'checked' : ''}><span>${esc(p.name)}</span><b>${money(p.price)}</b></label>`).join('')}
+      ${r.packages.map((p, i) => pkgOpt(p, r.packages, r.promo, i === 0)).join('')}
       <label class="opt"><input type="checkbox" id="wht"><span>ออกในนามนิติบุคคล หัก ณ ที่จ่าย 3%</span></label>
       <button class="btn" id="go">ขอใบเสนอราคา</button></div>`);
+    tick();
+    const pick = () => (document.querySelector('input[name=pkg]:checked') || {}).value;
+    const isNewBrand = () => !cust || (r.packages.filter((p) => p.id === pick())[0] || {}).existingOnly;
+    const sync = () => {
+      document.getElementById('brandBox').hidden = !isNewBrand();
+      const ri = document.getElementById('renewInfo'); if (ri) ri.hidden = isNewBrand();
+    };
+    document.querySelectorAll('input[name=pkg]').forEach((x) => x.onchange = sync);
     document.getElementById('go').onclick = async (ev) => {
       const btn = ev.target; busy(btn, true, 'กำลังสร้างใบเสนอราคา…');
       try {
+        const nb = isNewBrand();
         const s = await api('quote', {
-          brand: renew ? '' : document.getElementById('brand').value, renew,
-          billTo: document.getElementById('billTo').value,
-          pkg: document.querySelector('input[name=pkg]:checked').value, wht: document.getElementById('wht').checked
+          brand: nb ? document.getElementById('brand').value : '', renew: !nb,
+          billTo: document.getElementById('billTo').value, pkg: pick(), wht: document.getElementById('wht').checked
         });
         showSale(s.sale);
       } catch (e) { busy(btn, false); alert(e.message); }
@@ -122,10 +194,13 @@
   function showSale(s) {
     const paid = s.status === 'ชำระแล้ว';
     h(`<div class="card"><h2>${esc(s.brand)}</h2>
-      <div class="row"><span>${esc(s.pkg)}</span><b>${money(s.full)}</b></div>
+      <div class="row"><span>${esc(s.pkg)}</span><b>${s.promo ? `<s class="muted small">${money(s.promo.normal)}</s> ` : ''}${money(s.full)}</b></div>
+      ${s.promo && !s.expired && s.status !== 'ชำระแล้ว' && s.status !== 'รอตรวจสลิป' ? `<p class="small warn">ราคาพิเศษ ต้องชำระภายใน <b data-cd>--:--:--</b></p>` : ''}
       ${Number(s.wht) > 0 ? `<div class="row"><span>หัก ณ ที่จ่าย 3%</span><b>-${money(s.wht)}</b></div>` : ''}
       <div class="row big"><span>ยอดโอน</span><b>${money(s.pay)} บาท</b></div>
       <a class="btn ghost" href="${esc(s.quoteUrl)}" target="_blank">เปิดใบเสนอราคา (PDF)</a></div>
+      ${s.expired ? `<div class="card center"><h3>⏰ หมดเวลาราคาพิเศษแล้ว</h3><p class="small muted">ใบนี้ใช้ชำระไม่ได้แล้ว ขอใบเสนอราคาใหม่ได้เลย</p>
+        <button class="btn" id="newq2">ขอใบเสนอราคาใหม่</button></div>` : ''}
       ${s.status === 'รอตรวจสลิป' ? `<div class="card center"><h3>ได้รับสลิปแล้ว</h3><p>ทีมกำลังตรวจยอด ยืนยันแล้วจะแจ้งในแชต</p></div>` : ''}
       ${s.qr ? `<div class="card center"><h3>สแกนจ่ายพร้อมเพย์</h3><div id="qr" class="qr"></div>
         <p class="small muted">ยอด ${money(s.pay)} บาท ใส่ไว้ใน QR แล้ว</p>
@@ -141,25 +216,16 @@
       const n = document.getElementById('newq');
       if (n) n.onclick = () => { if (confirm('ยกเลิกใบนี้แล้วขอใบใหม่?')) renderQuoteForm(); };
     }
+    const n2 = document.getElementById('newq2');
+    if (n2) n2.onclick = renderQuoteForm;
+    // ใบราคาพิเศษ: นับถอยหลังของใบนี้ (ใช้แถบเดิมถ้ามี ไม่งั้นนับเฉพาะในหน้า)
+    if (s.promo && !PROMO && !s.expired) { PROMO = { deadline: s.promo.deadline, off: s.promo.now - Date.now() }; TICK = setInterval(tick, 1000); }
+    tick();
   }
   async function renderQuoteForm() {
+    // เซิร์ฟเวอร์ยกเลิกใบเก่าให้ตอนขอใบใหม่
     const r = await api('packages');
-    // ใช้ฟอร์มเดิมแต่ข้ามใบที่ค้าง (เซิร์ฟเวอร์ยกเลิกใบเก่าให้ตอนขอใบใหม่)
-    const renew = !!ME.code;
-    h(`<div class="card"><h2>ขอใบเสนอราคาใหม่</h2>
-      ${renew ? '' : '<label>ชื่อแบรนด์<input id="brand" maxlength="80"></label>'}
-      <label>ชื่อสำหรับออกบิล (ไม่บังคับ)<input id="billTo" maxlength="120"></label>
-      ${r.packages.map((p, i) => `<label class="opt"><input type="radio" name="pkg" value="${p.id}" ${i === 0 ? 'checked' : ''}><span>${esc(p.name)}</span><b>${money(p.price)}</b></label>`).join('')}
-      <label class="opt"><input type="checkbox" id="wht"><span>หัก ณ ที่จ่าย 3%</span></label>
-      <button class="btn" id="go">ขอใบเสนอราคา</button></div>`);
-    document.getElementById('go').onclick = async (ev) => {
-      busy(ev.target, true);
-      try {
-        const s = await api('quote', { brand: renew ? '' : document.getElementById('brand').value, renew, billTo: document.getElementById('billTo').value,
-          pkg: document.querySelector('input[name=pkg]:checked').value, wht: document.getElementById('wht').checked });
-        showSale(s.sale);
-      } catch (e) { busy(ev.target, false); alert(e.message); }
-    };
+    quoteForm(r, true);
   }
 
   // ---------- สั่งงาน ----------
@@ -438,7 +504,10 @@
       <p>โหมด: <b class="${r.testMode ? 'warn' : ''}">${r.testMode ? 'ทดสอบ (ลูกค้ายังไม่เห็น)' : 'ใช้งานจริง'}</b></p>
       ${r.promptPayReady ? '' : '<p class="warn small">ยังไม่ได้ใส่ PROMPTPAY_ID ใน Script Properties</p>'}
       <div class="lbl">สลับเมนูของฉัน (ทดสอบ)</div>
-      <button class="btn ghost small" data-menu="customer">เมนูลูกค้า</button><button class="btn ghost small" data-menu="prospect">เมนูคนทั่วไป</button></div>
+      <button class="btn ghost small" data-menu="customer">เมนูลูกค้า</button><button class="btn ghost small" data-menu="prospect">เมนูคนทั่วไป</button>
+      <div class="lbl">ราคาพิเศษลูกค้าใหม่ (ทดสอบ)</div>
+      <button class="btn ghost small" id="promoReset">เริ่มนับถอยหลังของฉันใหม่</button>
+      <p class="small muted">นับเฉพาะบัญชีที่ยังไม่ได้ผูกกับแบรนด์</p></div>
       <div class="card"><h3>รอยืนยันการชำระ</h3>
       ${r.pending.length ? r.pending.map((s) => `<div class="job ${s.id === focus ? 'focus' : ''}"><div><b>${esc(s.brand)}</b>${s.renew ? ' (ต่ออายุ)' : ''}<div class="small muted">${esc(s.pkg)} · ${money(s.pay)} บาท · ${esc(s.lineName)} · ${esc(s.status)}</div>
         ${s.slipUrl ? `<a class="small" href="${esc(s.slipUrl)}" target="_blank">ดูสลิป</a>` : ''}</div>
@@ -448,6 +517,7 @@
       ${r.customers.map((c) => `<div class="job"><div><b>${esc(c.code)}</b> ${esc(c.brand)}<div class="small muted">หมดอายุ ${esc(c.expiry || '-')} · ผูก LINE ${c.lineUsers} คน</div></div>
         <div class="right"><button class="btn small ghost" data-inv="${c.code}">ลิงก์ผูกบัญชี</button><button class="btn small ghost" data-as="${c.code}">ดูแบบลูกค้า</button></div></div>`).join('')}
       </div><div id="out"></div>`);
+    document.getElementById('promoReset').onclick = async (ev) => { busy(ev.target, true, '…'); try { await api('adminPromoReset'); alert('ล้างแล้ว เปิดหน้าใหม่ = เริ่มนับ 12 ชม. ใหม่'); location.reload(); } catch (e) { busy(ev.target, false); alert(e.message); } };
     document.querySelectorAll('[data-menu]').forEach((b) => b.onclick = async () => { busy(b, true, '…'); try { await api('adminMenu', { kind: b.dataset.menu }); busy(b, false); alert('เปลี่ยนเมนูแล้ว กลับไปดูในแชต'); } catch (e) { busy(b, false); alert(e.message); } });
     document.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => {
       if (!confirm('ยืนยันว่าเงินเข้าแล้ว? ระบบจะสร้างลูกค้า/ต่ออายุ ส่งใบเสร็จ และแจ้งลูกค้าทันที')) return;

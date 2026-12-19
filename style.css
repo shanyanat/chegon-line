@@ -79,3 +79,19 @@ label.sub input { margin: 0 6px 0 0; }
 .demo.s3 span { font-size: 16px; background: #f5c518; color: #111; padding: 3px 10px; border-radius: 6px; }
 .spin { width: 28px; height: 28px; border: 3px solid #ddd; border-top-color: #111; border-radius: 50%; margin: 10px auto; animation: sp 1s linear infinite; }
 @keyframes sp { to { transform: rotate(360deg); } }
+
+/* ป้ายแพ็กเกจ + แถบราคาพิเศษนับถอยหลัง */
+.t-gold { background: #fff1c2; color: #8a5a00; font-weight: 600; }
+.t-hot { background: #ffe1d6; color: #b33a12; font-weight: 600; }
+.pkg { padding: 2px 0 6px; border-bottom: 1px solid #f0f0ee; }
+.pkg .row { border: 0; padding-bottom: 0; }
+.pkgsub { display: block; margin-top: 2px; color: #6b6b6b; font-size: 13px; }
+.promobar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: flex; gap: 10px; align-items: center; justify-content: space-between;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(90deg, #d7263d, #f46036); color: #fff;
+  font-size: 14px; line-height: 1.35; box-shadow: 0 -2px 10px rgba(0,0,0,.15); cursor: pointer; }
+.promobar s { opacity: .8; }
+.promobar .cdwrap { white-space: nowrap; text-align: right; }
+.promobar [data-cd] { display: inline-block; min-width: 74px; font-size: 17px; font-variant-numeric: tabular-nums; background: rgba(0,0,0,.18); border-radius: 6px; padding: 1px 6px; text-align: center; }
+body.has-promo main { padding-bottom: 90px; }
+[hidden] { display: none !important; }
+.pkg .row b, .opt b { white-space: nowrap; }
