@@ -59,7 +59,7 @@
       ID_TOKEN = liff.getIDToken();
       ME = await api('me');
       if (ME.promo) promoBar(ME.promo);
-      const pages = { home, price, quote, order, status, review, style, bind, admin };
+      const pages = { home, price, quote, order, status, review, style, bind, admin, guide };
       await (pages[Q.get('p') || 'home'] || home)();
     } catch (e) {
       if (e.closed) h(`<div class="card center"><h2>ยังไม่เปิดให้บริการ</h2><p>ระบบกำลังทดสอบ ทักทีมงานในแชตได้เลยครับ</p></div>`);
@@ -74,14 +74,16 @@
         <p class="muted">รหัส ${esc(ME.code)}${ME.daysLeft != null ? ` · แพ็กเกจเหลือ <b>${ME.daysLeft}</b> วัน (ถึง ${esc(ME.expiry)})` : ''}</p>
         <button class="btn" onclick="go('order')">สั่งงาน</button>
         <button class="btn ghost" onclick="go('status')">งานของฉัน</button>
-        <button class="btn ghost" onclick="go('style')">ตั้งค่าสไตล์คลิป</button></div>
+        <button class="btn ghost" onclick="go('style')">ตั้งค่าสไตล์คลิป</button>
+        <button class="btn ghost" onclick="go('guide')">📖 วิธีใช้ + คลิปสอน</button></div>
         ${referCard()}
         ${ME.admin ? '<div class="card"><button class="btn ghost" onclick="go(\'admin\')">หน้าแอดมิน</button></div>' : ''}`);
       bindRefer();
     } else {
       h(`<div class="card"><h2>สวัสดีครับ ${esc(ME.name)}</h2>
         <p>Chegon Group รับตัดคลิปสั้นแนวตั้ง ส่งฟุตเทจมา เราตัดให้</p>
-        <button class="btn" onclick="go('price')">ดูราคา + ขอใบเสนอราคา</button></div>
+        <button class="btn" onclick="go('price')">ดูราคา + ขอใบเสนอราคา</button>
+        <button class="btn ghost" onclick="go('guide')">📖 ใช้งานยังไง (ดูก่อนสมัครได้)</button></div>
         ${ME.admin ? '<div class="card"><button class="btn ghost" onclick="go(\'admin\')">หน้าแอดมิน</button></div>' : ''}`);
     }
   }
@@ -352,7 +354,8 @@
       ${r.jobs.length ? r.jobs.map((j) => `<div class="job"><div><b>${esc(j.clip)}</b><div class="small muted">สั่ง ${esc(j.ordered)}${j.round ? ' · ได้คลิป ' + esc(j.round) : ''}</div></div>
         <div class="right"><span class="tag ${tagClass(j.status)}">${esc(j.status)}</span>
         ${j.canReview ? `<button class="btn small" onclick="go('review',{k:'${j.key}'})">ตรวจ</button>` : ''}</div></div>`).join('') : '<p class="muted">ยังไม่มีงาน</p>'}
-      </div><div class="card"><button class="btn" onclick="go('order')">สั่งงาน</button></div>
+      </div><div class="card"><button class="btn" onclick="go('order')">สั่งงาน</button>
+      <button class="btn ghost" onclick="go('guide')">📖 วิธีใช้ + คลิปสอน</button></div>
       ${Q.get('as') ? '' : referCard()}`);
     bindRefer();
   }
@@ -583,6 +586,67 @@
       } catch (e) { busy(b, false); alert(e.message); }
     });
     document.querySelectorAll('[data-as]').forEach((b) => b.onclick = () => { location.search = '?p=status&as=' + b.dataset.as; });
+  }
+
+  // ---------- คู่มือลูกค้า (แทนข้อความปักหมุดแบบเดิม) ----------
+  // คลิปสอนอยู่ใน guide/ บน Pages · ใส่ชื่อไฟล์ใน GUIDE_VIDS เมื่อมีไฟล์จริงแล้ว (ไม่มี = ไม่แสดงช่องวิดีโอ)
+  const GUIDE_VIDS = {};
+  function gvid(k) {
+    const v = GUIDE_VIDS[k];
+    return v ? `<video class="gvid" controls playsinline preload="none" poster="guide/${v}.jpg" src="guide/${v}.mp4"></video>` : '';
+  }
+  function gsteps(items) {
+    return `<ol class="gsteps">${items.map((t, i) => `<li><span class="gn">${i + 1}</span><div>${t}</div></li>`).join('')}</ol>`;
+  }
+  async function guide() {
+    const cust = !!ME.code;
+    const join = `<div class="card" id="g-join"><h3>🧾 สมัครใช้บริการ</h3>${gvid('join')}
+      ${gsteps([
+        'กด <b>ขอใบเสนอราคา</b> ในเมนูล่าง ใส่ชื่อแบรนด์ เลือกแพ็กเกจ',
+        'ได้ใบเสนอราคา + <b>QR พร้อมเพย์</b> (ยอดอยู่ใน QR แล้ว) สแกนจ่ายได้เลย',
+        'ส่ง <b>รูปสลิป</b> ในแชตนี้ ทีมตรวจแล้วยืนยันให้',
+        'ได้ใบเสร็จ เมนูล่างเปลี่ยนเป็น <b>สั่งงาน · งานของฉัน</b> แล้วกด <b>เลือกสไตล์คลิป</b> (1 นาที)'
+      ])}
+      ${cust ? '' : '<button class="btn" onclick="go(\'price\')">ดูราคา + ขอใบเสนอราคา</button>'}</div>`;
+    h(`<div class="card"><h2>📖 วิธีใช้ Chegon</h2>
+      <p class="small muted">ทุกอย่างอยู่ในไลน์นี้ที่เดียว ไม่ต้องเปิดเว็บหรือแอปอื่น</p>
+      <div class="gnav">${cust ? '' : '<a href="#g-join">สมัคร</a>'}<a href="#g-order">สั่งงาน</a><a href="#g-review">รับคลิป + ตรวจ</a><a href="#g-renew">ต่ออายุ</a><a href="#g-rules">กติกา</a><a href="#g-faq">ถามบ่อย</a>${cust ? '<a href="#g-join">สมัคร</a>' : ''}</div></div>
+      ${cust ? '' : join}
+      <div class="card" id="g-order"><h3>📤 สั่งงาน 1 คลิป</h3>${gvid('order')}
+      ${gsteps([
+        'กด <b>สั่งงาน</b> ในเมนูล่าง',
+        'ตั้งชื่อคลิป · เลือกแนวคลิป · เขียนหมายเหตุ (ไม่บังคับทั้งหมด)',
+        'แตะ <b>เลือกไฟล์</b> คลิปหน้ากล้อง เสียง ฟุตเทจ รูป ของคลิปนี้ (เลือกจากมือถือได้)',
+        'กด <b>ส่งงาน</b> แล้ว<b>เปิดหน้าค้างไว้</b>จนขึ้น "ได้รับงานแล้ว" พร้อมวันที่จะได้คลิป'
+      ])}
+      <p class="tip">💡 1 ครั้ง = 1 คลิป · ไฟล์ใหญ่ใช้ Wi-Fi และอย่าสลับแอประหว่างอัป</p></div>
+      <div class="card" id="g-review"><h3>🎬 รับคลิป + ตรวจ</h3>${gvid('review')}
+      ${gsteps([
+        'วันส่งงาน การ์ด <b>คลิปเสร็จแล้ว</b> เด้งในแชตนี้ กด <b>ดูคลิปและตรวจ</b>',
+        'ดูคลิป แล้วเลือก: <b>✅ อนุมัติ</b> · <b>🔧 มีจุดผิด</b> · <b>💡 คำแนะนำคลิปถัดไป</b>',
+        'มีจุดผิด: แตะวินาทีที่ผิด เลือกประเภท พิมพ์สั้นๆ แล้วส่ง<b>รวมครั้งเดียว</b> ทีมแก้ให้ 1 รอบ',
+        'ตรวจภายใน <b>24 ชม.</b> ไม่กดอะไร = อนุมัติอัตโนมัติ (ชั่วโมงที่ 20 มีเตือน)'
+      ])}
+      <p class="tip">💡 อยากเปลี่ยนสไตล์ (ซับ เพลง จังหวะ) กด 💡 คำแนะนำ ทีมใช้ตั้งแต่คลิปถัดไป · ดาวน์โหลดคลิปเก็บไว้ ไฟล์ถูกลบหลัง 30 วัน</p></div>
+      <div class="card" id="g-renew"><h3>🔁 ต่ออายุ + ชวนเพื่อน</h3>
+      ${gsteps([
+        'ก่อนหมด 5 วัน และ 1 วัน มีการ์ดเตือนในแชต กด <b>ต่ออายุแพ็กเกจ</b>',
+        'จ่ายตาม QR แล้วส่งสลิป ทีมยืนยัน = วันหมดอายุเลื่อนต่อให้เอง',
+        'ชวนเพื่อน: <b>งานของฉัน › ส่งรหัสให้เพื่อน</b> เพื่อนลด 400 บาท คุณได้ส่วนลด 400 บาทตอนต่ออายุ'
+      ])}</div>
+      <div class="card" id="g-rules"><h3>📋 กติกาสั้นๆ</h3><ul class="list">
+        <li>ส่งงานสัปดาห์ละ 2 รอบ (กลุ่ม A จันทร์ + พฤหัส · กลุ่ม B อังคาร + ศุกร์) ดูวันของคุณที่ <b>งานของฉัน</b></li>
+        <li>สั่งงานก่อน 18:00 ของ 2 วันทำการก่อนวันส่ง · หลังจากนั้นไปรอบถัดไป</li>
+        <li>สูงสุดรอบละ 5 คลิป · คลิปละไม่เกิน 1–1.5 นาที · ฟุตเทจดิบไม่เกินราว 10 นาทีต่อคลิป</li>
+        <li>1 แพ็กเกจ = 1 แบรนด์ · หยุดเสาร์ อาทิตย์ นักขัตฤกษ์</li>
+        <li>ไม่รวม: โมชันกราฟิกหนัก เกรดสี งานด่วน คิดคอนเทนต์ เขียนสคริปต์</li></ul></div>
+      <div class="card" id="g-faq"><h3>❓ ถามบ่อย</h3>
+        <details><summary>ถ่ายแบบไหนตัดง่าย</summary><p class="small">ถือแนวตั้ง แสงหันเข้าหน้า เสียงชัด (ไมค์หนีบดีที่สุด) พูดผิดพูดใหม่ได้เลย ทีมตัดให้ · ถ่ายภาพสินค้า/หน้าร้านเพิ่ม 3–5 ช็อตช่วยให้คลิปน่าดูขึ้น</p></details>
+        <details><summary>ใช้แม่แบบอื่นได้ไหม</summary><p class="small">เขียน "แม่แบบ 2" ในหมายเหตุตอนสั่งงาน · แม่แบบเพิ่มแบบละ 500 บาท จ่ายครั้งเดียว · เปลี่ยนแบบหลักฟรีเดือนละครั้ง ตั้งแต่เดือนที่ 2</p></details>
+        <details><summary>เลยวันตรวจไปแล้ว แต่เจอจุดผิด</summary><p class="small">พิมพ์ "คุยกับทีม" แล้วบอกชื่อคลิป + วินาที ทีมดูให้</p></details>
+        <details><summary>อยากคุยกับคน</summary><p class="small">กด <b>คุยกับทีม</b> ในเมนูล่าง แล้วพิมพ์ได้เลย</p></details>
+      </div>
+      ${cust ? join : ''}`);
   }
 
   function notCustomer() {

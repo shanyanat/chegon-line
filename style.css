@@ -102,3 +102,13 @@ body.has-promo main { padding-bottom: 90px; }
 .refcode b{font-size:24px;letter-spacing:3px;color:#0b3d2e}
 .ok{color:#1a7f4b}
 #refBox small{display:block;margin-top:4px;font-weight:400}
+/* คู่มือลูกค้า */
+.gnav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.gnav a { font-size: 13px; padding: 6px 10px; border-radius: 999px; background: #e8f3ef; color: #0b3d2e; text-decoration: none; }
+.gsteps { list-style: none; padding: 0; margin: 8px 0; }
+.gsteps li { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; line-height: 1.5; }
+.gn { flex: 0 0 26px; height: 26px; border-radius: 50%; background: #0b3d2e; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+.tip { background: #f4faf7; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin: 6px 0 0; }
+.gvid { width: 100%; border-radius: 12px; background: #000; margin: 6px 0; aspect-ratio: 9 / 16; }
+details { border-top: 1px solid #eee; padding: 8px 0; }
+details summary { font-weight: 600; cursor: pointer; }
