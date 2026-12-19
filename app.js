@@ -590,7 +590,7 @@
 
   // ---------- คู่มือลูกค้า (แทนข้อความปักหมุดแบบเดิม) ----------
   // คลิปสอนอยู่ใน guide/ บน Pages · ใส่ชื่อไฟล์ใน GUIDE_VIDS เมื่อมีไฟล์จริงแล้ว (ไม่มี = ไม่แสดงช่องวิดีโอ)
-  const GUIDE_VIDS = {};
+  const GUIDE_VIDS = { join: 'ep1', order: 'ep2', review: 'ep3' };
   function gvid(k) {
     const v = GUIDE_VIDS[k];
     return v ? `<video class="gvid" controls playsinline preload="none" poster="guide/${v}.jpg" src="guide/${v}.mp4"></video>` : '';
