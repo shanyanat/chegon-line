@@ -34,6 +34,9 @@ textarea { resize: vertical; }
 .row.big { font-size: 18px; border: 0; }
 .list { padding-left: 20px; margin: 6px 0; }
 .list li { margin: 4px 0; }
+.party .big { font-size: 64px; line-height: 1; margin: 6px 0 4px; animation: pop .6s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes pop { from { transform: scale(.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
 .center .list { text-align: left; display: inline-block; margin: 6px auto; }
 .drop { display: block; border: 2px dashed #cfcfca; border-radius: 12px; padding: 22px 12px; text-align: center; color: #444; cursor: pointer; }
 .bar { height: 12px; background: #eee; border-radius: 99px; overflow: hidden; margin: 10px 0 4px; }

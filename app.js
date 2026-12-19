@@ -267,11 +267,11 @@
       </div>
       ${open ? `<div class="card">
         <button class="btn green" id="ok">✅ อนุมัติ</button>
-        ${r.times > 1 ? '<p class="small muted">คลิปนี้แก้ครบ 1 รอบแล้ว ถ้ายังมีจุดที่ทีมทำผิด พิมพ์บอกทีมในแชตได้เลย</p>' : '<button class="btn ghost" id="fix">🔧 มีจุดผิด</button>'}
+        ${r.times > 1 ? '<p class="small muted">✅ แก้ไขเรียบร้อยแล้ว</p>' : '<button class="btn ghost" id="fix">🔧 มีจุดผิด</button>'}
         <button class="btn ghost" id="tip">💡 คำแนะนำสำหรับคลิปถัดไป (ไม่บังคับ)</button></div>`
       : `<div class="card"><button class="btn ghost" id="tip">💡 คำแนะนำสำหรับคลิปถัดไป (ไม่บังคับ)</button></div>`}`);
     const ok = document.getElementById('ok');
-    if (ok) ok.onclick = async () => { busy(ok, true); try { await api('approve', { k: r.key }); done('อนุมัติแล้ว ขอบคุณครับ 🙏'); } catch (e) { busy(ok, false); alert(e.message); } };
+    if (ok) ok.onclick = async () => { busy(ok, true); try { await api('approve', { k: r.key }); celebrate(); } catch (e) { busy(ok, false); alert(e.message); } };
     const fx = document.getElementById('fix');
     if (fx) fx.onclick = () => fixForm(r);
     document.getElementById('tip').onclick = () => tipForm(r);
@@ -332,6 +332,42 @@
       try { await api('suggest', { k: r.key, picks, text }); done('บันทึกแล้ว ทีมจะใช้ตั้งแต่คลิปถัดไป'); }
       catch (err) { busy(e.target, false); alert(err.message); }
     };
+  }
+
+  // อนุมัติแล้ว: พลุกระดาษสั้นๆ 2.5 วิ (วาดเอง ไม่โหลดไลบรารี)
+  function celebrate() {
+    h(`<div class="card center party"><div class="big">🎉</div><h2>เรียบร้อย สุดยอด!</h2>
+      <p class="muted">อนุมัติคลิปแล้ว ขอบคุณที่ไว้ใจ Chegon ครับ 🙏</p>
+      <button class="btn" onclick="go('status')">งานของฉัน</button>
+      ${liff.isInClient() ? '<button class="btn ghost" onclick="liff.closeWindow()">ปิด</button>' : ''}</div>`);
+    try { navigator.vibrate && navigator.vibrate([40, 60, 40]); } catch (e) {}
+    const cv = document.createElement('canvas');
+    cv.className = 'confetti';
+    document.body.appendChild(cv);
+    const dpr = window.devicePixelRatio || 1;
+    const W = cv.width = innerWidth * dpr, H = cv.height = innerHeight * dpr;
+    const g = cv.getContext('2d');
+    const cols = ['#0fa3d1', '#06c755', '#ffd23f', '#ff5c8a', '#0b3d2e', '#ffffff'];
+    const bits = [];
+    [[0.15, -0.9], [0.85, -2.25]].forEach(function (s) {
+      for (let i = 0; i < 70; i++) {
+        const a = s[1] + (Math.random() - 0.5) * 1.1, v = (9 + Math.random() * 9) * dpr;
+        bits.push({ x: W * s[0], y: H * 0.85, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+          w: (6 + Math.random() * 6) * dpr, h: (3 + Math.random() * 4) * dpr, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
+          c: cols[i % cols.length] });
+      }
+    });
+    const t0 = performance.now();
+    (function frame(t) {
+      const k = (t - t0) / 2500;
+      g.clearRect(0, 0, W, H);
+      g.globalAlpha = Math.max(0, Math.min(1, (1 - k) * 3));
+      bits.forEach(function (b) {
+        b.vy += 0.35 * dpr; b.vx *= 0.99; b.vy *= 0.99; b.x += b.vx; b.y += b.vy; b.r += b.vr;
+        g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.fillStyle = b.c; g.fillRect(-b.w / 2, -b.h / 2, b.w, b.h); g.restore();
+      });
+      if (k < 1) requestAnimationFrame(frame); else cv.remove();
+    })(t0);
   }
 
   function done(msg) {
