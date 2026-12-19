@@ -267,7 +267,7 @@
       </div>
       ${open ? `<div class="card">
         <button class="btn green" id="ok">✅ อนุมัติ</button>
-        <button class="btn ghost" id="fix">🔧 มีจุดผิด</button>
+        ${r.times > 1 ? '<p class="small muted">คลิปนี้แก้ครบ 1 รอบแล้ว ถ้ายังมีจุดที่ทีมทำผิด พิมพ์บอกทีมในแชตได้เลย</p>' : '<button class="btn ghost" id="fix">🔧 มีจุดผิด</button>'}
         <button class="btn ghost" id="tip">💡 คำแนะนำสำหรับคลิปถัดไป (ไม่บังคับ)</button></div>`
       : `<div class="card"><button class="btn ghost" id="tip">💡 คำแนะนำสำหรับคลิปถัดไป (ไม่บังคับ)</button></div>`}`);
     const ok = document.getElementById('ok');
