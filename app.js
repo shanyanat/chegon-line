@@ -125,9 +125,9 @@
       <div class="card"><h2>แพ็กเกจ</h2>
       ${r.packages.map((p) => pkgHtml(p, r.packages, r.promo)).join('')}
       <p class="muted small">ไม่มี VAT · 1 แพ็กเกจ = 1 แบรนด์</p></div>
-      <div class="card"><h3>🎬 ตัวอย่างคลิปจริงลูกค้า</h3><p class="small muted">กดเล่น แล้วปัดดูคลิปถัดไปในเพลย์ลิสต์ได้</p>
-      <div class="video"><iframe src="https://www.youtube.com/embed/videoseries?list=${PORTFOLIO_LIST}&playsinline=1&rel=0" title="ตัวอย่างคลิปจริงลูกค้า" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
-      <a class="btn ghost" href="https://www.youtube.com/playlist?list=${PORTFOLIO_LIST}" target="_blank">เปิดเพลย์ลิสต์ในยูทูป</a></div>
+      <div class="card"><h3>🎬 ตัวอย่างคลิปจริงลูกค้า</h3><p class="small muted">กดเล่น แล้วกดถัดไปดูคลิปอื่นได้ · ถ้าเล่นไม่ได้ กดปุ่มเปิดในยูทูปด้านล่าง</p>
+      <div class="video"><iframe src="https://www.youtube.com/embed/videoseries?list=${PORTFOLIO_LIST}&playsinline=1&rel=0&origin=${encodeURIComponent(location.origin)}&widget_referrer=${encodeURIComponent(location.origin + location.pathname)}" title="ตัวอย่างคลิปจริงลูกค้า" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+      <button class="btn ghost" onclick="liff.openWindow({url:'https://www.youtube.com/playlist?list=${PORTFOLIO_LIST}',external:true})">เปิดเพลย์ลิสต์ในยูทูป</button></div>
       <div class="card"><h3>ได้อะไรบ้าง</h3><ul class="list">
         <li>ตัดคลิปสั้นแนวตั้ง คลิปละไม่เกิน 1–1.5 นาที (พูดหน้ากล้อง / พูด + แทรกฟุตเทจ / เสียงบรรยาย + ฟุตเทจ)</li>
         <li>ส่งงานสัปดาห์ละ 2 รอบ สูงสุดรอบละ 5 คลิป</li>
@@ -135,7 +135,7 @@
         <li>ตรวจคลิปภายใน 24 ชม. ไม่แจ้ง = อนุมัติ · จุดที่ทีมทำผิดแก้ให้ 1 รอบ · ปรับสไตล์ใช้ตั้งแต่คลิปถัดไป</li>
       </ul><p class="muted small">ไม่รวม: โมชันกราฟิกหนัก เกรดสี งานด่วน คิดคอนเทนต์ เขียนสคริปต์</p>
       <button class="btn" onclick="go('quote')">ขอใบเสนอราคา</button>
-      <a class="btn ghost" href="https://chegongroup.vercel.app/" target="_blank">ดูผลงานของเรา</a></div>`);
+      <a class="btn ghost" href="https://chegongroup.vercel.app/#work" target="_blank">ดูเว็บไซต์ของเรา</a></div>`);
     tick();
   }
 
@@ -558,7 +558,10 @@
       <button class="btn ghost small" data-menu="customer">เมนูลูกค้า</button><button class="btn ghost small" data-menu="prospect">เมนูคนทั่วไป</button>
       <div class="lbl">ราคาพิเศษลูกค้าใหม่ (ทดสอบ)</div>
       <button class="btn ghost small" id="promoReset">เริ่มนับถอยหลังของฉันใหม่</button>
-      <p class="small muted">นับเฉพาะบัญชีที่ยังไม่ได้ผูกกับแบรนด์</p></div>
+      <p class="small muted">นับเฉพาะบัญชีที่ยังไม่ได้ผูกกับแบรนด์</p>
+      <div class="lbl">ปุ่มชวนเพื่อน (ทดสอบ)</div>
+      <button class="btn ghost small" id="testShare">ลองส่งข้อความชวนเพื่อน</button>
+      <p class="small muted">ส่งข้อความทดสอบ ไม่มีรหัสจริง · ลองส่งหาตัวเองหรือคนในทีม</p></div>
       <div class="card"><h3>รอยืนยันการชำระ</h3>
       ${r.pending.length ? r.pending.map((s) => `<div class="job ${s.id === focus ? 'focus' : ''}"><div><b>${esc(s.brand)}</b>${s.renew ? ' (ต่ออายุ)' : ''}<div class="small muted">${esc(s.pkg)} · ${money(s.pay)} บาท · ${esc(s.lineName)} · ${esc(s.status)}</div>
         ${s.disc ? `<div class="small ok">${esc(s.disc)}</div>` : ''}
@@ -589,6 +592,14 @@
         document.getElementById('out').scrollIntoView();
       } catch (e) { busy(b, false); alert(e.message); }
     });
+    document.getElementById('testShare').onclick = async () => {
+      const ok = !!(liff.isApiAvailable && liff.isApiAvailable('shareTargetPicker'));
+      if (!ok) return alert('ใช้ปุ่มเลือกเพื่อนไม่ได้ในเครื่องนี้ (ต้องเปิดในแอปไลน์) ลูกค้าจะได้หน้าแชร์ปกติของไลน์แทน');
+      try {
+        const r = await liff.shareTargetPicker([{ type: 'text', text: '🧪 ทดสอบปุ่มชวนเพื่อน Chegon Group (ข้อความทดสอบ ไม่ต้องสนใจ)' }]);
+        alert(r ? 'ส่งสำเร็จ ปุ่มชวนเพื่อนใช้ได้แล้ว ✅' : 'ปิดหน้าเลือกเพื่อนโดยไม่ได้ส่ง (แต่ปุ่มทำงานแล้ว ✅)');
+      } catch (e) { alert('ไม่สำเร็จ: ' + (e.message || e)); }
+    };
     document.querySelectorAll('[data-as]').forEach((b) => b.onclick = () => { location.search = '?p=status&as=' + b.dataset.as; });
   }
 
