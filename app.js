@@ -593,7 +593,7 @@
   const GUIDE_VIDS = { join: 'ep1', order: 'ep2', review: 'ep3' };
   function gvid(k) {
     const v = GUIDE_VIDS[k];
-    return v ? `<video class="gvid" controls playsinline preload="none" poster="guide/${v}.jpg" src="guide/${v}.mp4"></video>` : '';
+    return v ? `<video class="gvid" controls playsinline preload="none" poster="guide/${v}.jpg?v=2" src="guide/${v}.mp4?v=2"></video>` : '';
   }
   function gsteps(items) {
     return `<ol class="gsteps">${items.map((t, i) => `<li><span class="gn">${i + 1}</span><div>${t}</div></li>`).join('')}</ol>`;
