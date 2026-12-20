@@ -117,6 +117,7 @@
   }
 
   // ---------- ราคา ----------
+  const PORTFOLIO_LIST = 'PLbRkFjOvUvPY';   // เพลย์ลิสต์ยูทูป "ตัวอย่างคลิปจริงลูกค้า" (ช่องของเรา) · เปลี่ยนเพลย์ลิสต์ = แก้บรรทัดนี้
   async function price() {
     const r = await api('packages');
     const ref = ME.code ? '' : savedRef();
@@ -124,6 +125,9 @@
       <div class="card"><h2>แพ็กเกจ</h2>
       ${r.packages.map((p) => pkgHtml(p, r.packages, r.promo)).join('')}
       <p class="muted small">ไม่มี VAT · 1 แพ็กเกจ = 1 แบรนด์</p></div>
+      <div class="card"><h3>🎬 ตัวอย่างคลิปจริงลูกค้า</h3><p class="small muted">กดเล่น แล้วปัดดูคลิปถัดไปในเพลย์ลิสต์ได้</p>
+      <div class="video"><iframe src="https://www.youtube.com/embed/videoseries?list=${PORTFOLIO_LIST}&playsinline=1&rel=0" title="ตัวอย่างคลิปจริงลูกค้า" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+      <a class="btn ghost" href="https://www.youtube.com/playlist?list=${PORTFOLIO_LIST}" target="_blank">เปิดเพลย์ลิสต์ในยูทูป</a></div>
       <div class="card"><h3>ได้อะไรบ้าง</h3><ul class="list">
         <li>ตัดคลิปสั้นแนวตั้ง คลิปละไม่เกิน 1–1.5 นาที (พูดหน้ากล้อง / พูด + แทรกฟุตเทจ / เสียงบรรยาย + ฟุตเทจ)</li>
         <li>ส่งงานสัปดาห์ละ 2 รอบ สูงสุดรอบละ 5 คลิป</li>
