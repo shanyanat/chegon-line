@@ -4,17 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Chegon ส่งปุ๊บตัดปับ</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600&family=Prompt:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="preconnect" href="https://script.google.com">
+  <link rel="preconnect" href="https://script.googleusercontent.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" href="https://static.line-scdn.net/liff/edge/2/sdk.js" as="script">
+  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600&family=Prompt:wght@400;600&display=swap" media="print" onload="this.media='all'">
 </head>
 <body>
   <header class="top"><img class="logo" src="icon-03.png" alt=""><b>Chegon Group</b><span class="tagline">ส่งปุ๊บ ตัดปั๊บ</span></header>
   <main id="app"><div class="card center"><div class="spin"></div><p>กำลังโหลด…</p></div></main>
-  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-  <script src="config.js?v=2"></script>
+  <script src="config.js?v=3"></script>
   <script src="upload.js?v=1"></script>
-  <script src="app.js?v=11"></script>
+  <script id="liffsdk" src="https://static.line-scdn.net/liff/edge/2/sdk.js" async onerror="window.liffFail=1"></script>
+  <script src="app.js?v=12"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 </body>
 </html>

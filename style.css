@@ -112,3 +112,14 @@ body.has-promo main { padding-bottom: 90px; }
 .gvid { width: 100%; border-radius: 12px; background: #000; margin: 6px 0; aspect-ratio: 9 / 16; }
 details { border-top: 1px solid #eee; padding: 8px 0; }
 details summary { font-weight: 600; cursor: pointer; }
+/* คลิปผลงาน: รูปเล็กเลื่อนข้างได้ */
+.wthumbs { display: flex; gap: 8px; overflow-x: auto; margin: 10px -16px 4px; padding: 0 16px 4px; -webkit-overflow-scrolling: touch; }
+.wthumbs button { flex: 0 0 76px; border: 0; padding: 0; background: none; font: inherit; color: #6b6b6b; cursor: pointer; }
+.wthumbs img { display: block; width: 76px; height: 114px; object-fit: cover; border-radius: 10px; border: 3px solid transparent; background: #e8e8e6; }
+.wthumbs .on img { border-color: #0fa3d1; }
+.wthumbs span { display: block; font-size: 12px; line-height: 1.3; margin-top: 3px; }
+.wthumbs .on span { color: #0b3d2e; font-weight: 600; }
+/* โครงหน้าระหว่างรอข้อมูล */
+.sk i { display: block; height: 16px; border-radius: 8px; margin: 10px 0; background: linear-gradient(90deg, #ececea 25%, #f7f7f5 50%, #ececea 75%); background-size: 200% 100%; animation: sk 1.2s linear infinite; }
+.sk i:first-child { width: 55%; height: 22px; } .sk i:last-child { width: 80%; }
+@keyframes sk { to { background-position: -200% 0; } }

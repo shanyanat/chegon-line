@@ -20,19 +20,50 @@
 
   // ---------- helpers ----------
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const h = (html) => { $app.innerHTML = html; window.scrollTo(0, 0); };
+  // keep = อัปเดตหน้าเดิมหลังข้อมูลใหม่มา ไม่เลื่อนจอ
+  let KEEP = false;
+  const h = (html) => { $app.innerHTML = html; if (!KEEP) window.scrollTo(0, 0); };
   const money = (n) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 });
   const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB';
   const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
-  async function api(action, data) {
+  // ---------- เรียกเซิร์ฟเวอร์ ----------
+  // READY = ไลน์พร้อม + มี token แล้ว (วาดหน้าก่อนได้ แต่เรียกข้อมูลต้องรอ)
+  const READS = ['me', 'packages', 'mySale', 'status', 'review', 'adminHome'];
+  let READY = null, NAV = 0, UPLOADING = false;
+  async function call(action, data) {
+    await READY;
     const body = Object.assign({ action, idToken: ID_TOKEN }, data || {});
     if (ME && ME.admin && Q.get('as')) body.asCode = Q.get('as');
     const r = await fetch(CFG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
     const j = await r.json();
     if (!j.ok) throw Object.assign(new Error(j.error || 'ไม่สำเร็จ'), { closed: j.closed });
+    if (READS.indexOf(action) === -1) MEMO = {};   // มีการเปลี่ยนข้อมูล: ที่จำไว้ใช้ไม่ได้แล้ว
     return j;
   }
+  // ผู้ใช้เปลี่ยนหน้าไปแล้วระหว่างรอ: ทิ้งผลของหน้าเก่า ไม่ให้มาทับหน้าใหม่
+  async function forPage(promise) {
+    const nav = NAV;
+    try { const r = await promise; return nav === NAV ? r : new Promise(() => {}); }
+    catch (e) { if (nav !== NAV) return new Promise(() => {}); throw e; }
+  }
+  const api = (action, data) => forPage(call(action, data));
+  // จำผลไว้ 45 วิ (โหลดล่วงหน้า / กดกลับ ไม่ต้องรอซ้ำ)
+  let MEMO = {};
+  function memo(action, data) {
+    const k = action + JSON.stringify(data || {}) + (Q.get('as') || '');
+    const m = MEMO[k];
+    if (m && Date.now() - m.t < 45000) return m.p;
+    const p = call(action, data);
+    MEMO[k] = { t: Date.now(), p };
+    p.catch(() => { if (MEMO[k] && MEMO[k].p === p) delete MEMO[k]; });
+    return p;
+  }
+  const read = (action, data) => forPage(memo(action, data));
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
   function fail(e) {
     h(`<div class="card"><h2>เกิดข้อผิดพลาด</h2><p>${esc(e.message || e)}</p>
       <button class="btn ghost" onclick="location.reload()">ลองใหม่</button></div>`);
@@ -42,29 +73,116 @@
     if (on) { btn.dataset.t = btn.textContent; btn.textContent = label || 'กำลังส่ง…'; btn.disabled = true; }
     else { btn.textContent = btn.dataset.t || btn.textContent; btn.disabled = false; }
   }
+  // เปลี่ยนหน้าในที่เดิม ไม่โหลดเว็บใหม่
+  let HERE = null;
   function go(p, extra) {
+    if (UPLOADING) return;
     const q = new URLSearchParams(Object.assign({ p }, extra || {}));
     if (Q.get('as')) q.set('as', Q.get('as'));
-    location.search = q.toString();
+    Q = q;
+    const url = '?' + q.toString();
+    READY.then(() => { history.pushState(null, '', url); HERE = location.search; });   // ห้ามแตะ URL ก่อน liff.init เสร็จ
+    render();
   }
   window.go = go;
+  window.again = () => render();
+  window.addEventListener('popstate', () => {
+    if (HERE === null || location.search === HERE) return;   // ลิงก์ #หัวข้อ ในหน้าเดิม
+    if (UPLOADING) { history.pushState(null, '', HERE); alert('กำลังอัปไฟล์อยู่ รอให้ขึ้นว่า "รับงานแล้ว" ก่อนนะครับ'); return; }
+    HERE = location.search; readQuery(); render();
+  });
   function closeOrBack() { if (liff.isInClient()) liff.closeWindow(); else go('home'); }
+  const openOut = (url) => { try { liff.openWindow({ url, external: true }); } catch (e) { window.open(url, '_blank'); } };
+  window.openOut = openOut;
 
   // ---------- start ----------
-  async function start() {
+  const ME_KEEP = ['name', 'code', 'brand', 'expiry', 'daysLeft', 'admin', 'group', 'refCode', 'credits', 'referOff', 'referReward'];
+  let LIVE = false, MEP = null;   // LIVE = ME มาจากเซิร์ฟเวอร์แล้ว (ไม่ใช่ที่จำไว้ในเครื่อง)
+  function loadMe() {
+    MEP = call('me').then((m) => {
+      ME = m; LIVE = true;
+      const c = {}; ME_KEEP.forEach((k) => { c[k] = m[k]; });
+      store.set('cg_me', c);
+      if (m.promo) promoBar(m.promo);
+      return m;
+    });
+    MEP.catch(() => {});
+    return MEP;
+  }
+  // หน้าที่วาดได้ทันทีจากข้อมูลที่จำไว้ + ส่วนของ ME ที่ถ้าเปลี่ยนต้องวาดใหม่
+  const sig = (p) => {
+    if (!ME) return '';
+    if (p === 'home') return JSON.stringify([ME.name, ME.code, ME.brand, ME.expiry, ME.daysLeft, ME.admin, ME.refCode, ME.credits, ME.referOff, ME.referReward]);
+    return String(ME.code || '');
+  };
+  function canEarly(p) {
+    if (Q.get('as')) return false;
+    if (p === 'price' || p === 'guide') return true;
+    return !!ME && (p === 'home' || (!!ME.code && (p === 'order' || p === 'style')));
+  }
+  const skeleton = () => h('<div class="card sk"><i></i><i></i><i></i></div><div class="card sk"><i></i><i></i></div>');
+  const PAGES = { home, price, quote, order, status, review, style, bind, admin, guide };
+  async function render() {
+    const nav = ++NAV;
+    const p = PAGES[Q.get('p')] ? Q.get('p') : 'home';
     try {
-      await liff.init({ liffId: CFG.LIFF_ID });
-      readQuery();
-      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
-      ID_TOKEN = liff.getIDToken();
-      ME = await api('me');
-      if (ME.promo) promoBar(ME.promo);
-      const pages = { home, price, quote, order, status, review, style, bind, admin, guide };
-      await (pages[Q.get('p') || 'home'] || home)();
+      if (!LIVE) {
+        const early = canEarly(p), was = sig(p);
+        if (early) {
+          const guest = !ME; if (guest) ME = {};
+          PAGES[p]().catch(() => {});
+          if (guest && !LIVE) ME = null;
+        } else {
+          skeleton();
+          // ขอข้อมูลของหน้าไปพร้อมกัน ไม่ต้องรอทีละอย่าง
+          if (!Q.get('as')) {
+            if (p === 'quote') memo('mySale');
+            if (p === 'status' && ME && ME.code) memo('status');
+          }
+        }
+        try { await MEP; } catch (e) {
+          if (nav !== NAV) return;
+          if (early && !e.closed && (p === 'price' || p === 'guide')) return;   // หน้าอ่านอย่างเดียว เน็ตหลุดก็ยังอ่านได้
+          throw e;
+        }
+        if (nav !== NAV) return;
+        if (early && sig(p) === was) { ahead(p); return; }
+        KEEP = early;
+      } else if (['quote', 'status', 'review', 'bind', 'admin'].indexOf(p) !== -1) skeleton();
+      const run = PAGES[p]();
+      ahead(p);
+      await run;
     } catch (e) {
+      if (nav !== NAV) return;
       if (e.closed) h(`<div class="card center"><h2>ยังไม่เปิดให้บริการ</h2><p>ระบบกำลังทดสอบ ทักทีมงานในแชตได้เลยครับ</p></div>`);
       else fail(e);
-    }
+    } finally { KEEP = false; }
+  }
+  // โหลดหน้าที่น่าจะกดต่อไว้ล่วงหน้า
+  function ahead(p) {
+    if (Q.get('as')) return;
+    if (!ME.code && (p === 'price' || p === 'home')) memo('mySale');
+    if (ME.code && p === 'home') memo('status');
+  }
+  // sdk ของไลน์โหลดทีหลังหน้า จึงรอให้มาก่อน
+  const sdk = () => window.liff ? Promise.resolve() : new Promise((ok, no) => {
+    const el = document.getElementById('liffsdk');
+    if (window.liffFail) return no(new Error('โหลดระบบไลน์ไม่สำเร็จ เช็กเน็ตแล้วลองใหม่'));
+    el.addEventListener('load', ok); el.addEventListener('error', () => no(new Error('โหลดระบบไลน์ไม่สำเร็จ เช็กเน็ตแล้วลองใหม่')));
+  });
+  function start() {
+    readQuery();
+    ME = store.get('cg_me');
+    READY = (async () => {
+      await sdk();
+      await liff.init({ liffId: CFG.LIFF_ID });
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return new Promise(() => {}); }
+      ID_TOKEN = liff.getIDToken();
+      HERE = location.search;
+    })();
+    READY.catch(() => {});
+    loadMe();
+    render();
   }
 
   // ---------- หน้าแรก ----------
@@ -117,17 +235,36 @@
   }
 
   // ---------- ราคา ----------
-  const PORTFOLIO_LIST = 'PLbRkFjOvUvPY';   // เพลย์ลิสต์ยูทูป "ตัวอย่างคลิปจริงลูกค้า" (ช่องของเรา) · เปลี่ยนเพลย์ลิสต์ = แก้บรรทัดนี้
+  const PORTFOLIO_LIST = 'PLbRkFjOvUvPY';   // เพลย์ลิสต์ยูทูป "ตัวอย่างคลิปจริงลูกค้า" (ช่องของเรา) ใช้กับปุ่มเปิดในยูทูป
+  // คลิปผลงานเล่นจากไฟล์บนเว็บของเราเอง (ฝังยูทูปในไลน์บางเครื่องขึ้นว่าดูไม่ได้) · รายชื่ออยู่ใน config.js
+  function workHtml() {
+    const W = CFG.WORK;
+    return `<div class="card"><h3>🎬 ตัวอย่างคลิปจริงลูกค้า</h3><p class="small muted">แตะรูปเล็กเพื่อเลือกคลิป แล้วกดเล่น</p>
+      <video id="wv" class="gvid" controls playsinline preload="none" poster="${W.base + W.items[0].f}.jpg" src="${W.base + W.items[0].f}.mp4"></video>
+      <div class="wthumbs">${W.items.map((x, i) => `<button class="${i ? '' : 'on'}" data-w="${i}"><img src="${W.base + x.f}.jpg" alt="" loading="lazy"><span>${esc(x.t)}</span></button>`).join('')}</div>
+      <button class="btn ghost" onclick="openOut('https://www.youtube.com/playlist?list=${PORTFOLIO_LIST}')">ดูเพิ่มในยูทูป</button></div>`;
+  }
+  function bindWork() {
+    const v = document.getElementById('wv'), W = CFG.WORK;
+    document.querySelectorAll('[data-w]').forEach((b) => b.onclick = () => {
+      document.querySelectorAll('[data-w]').forEach((x) => x.classList.toggle('on', x === b));
+      const x = W.items[+b.dataset.w];
+      v.poster = W.base + x.f + '.jpg'; v.src = W.base + x.f + '.mp4';
+      const pr = v.play(); if (pr) pr.catch(() => {});
+    });
+  }
   async function price() {
-    const r = await api('packages');
     const ref = ME.code ? '' : savedRef();
+    // วาดทันทีจากราคาที่จำไว้ แล้วอัปเดตเฉพาะช่องราคาเมื่อข้อมูลจริงมา
+    const list = (all) => (all || CFG.PACKAGES).filter((p) => !p.existingOnly || (ME && ME.code));
+    const fill = (all, promo) => {
+      const el = document.getElementById('pkgs'); if (!el) return;
+      const l = list(all); el.innerHTML = l.map((p) => pkgHtml(p, l, promo)).join(''); tick();
+    };
     h(`${ref ? `<div class="card refer"><b>🎁 เพื่อนแนะนำมา</b><p class="small">รหัส <b>${esc(ref)}</b> ใส่ให้แล้วในใบเสนอราคา ลด ${money(400)} บาทเดือนแรก</p></div>` : ''}
-      <div class="card"><h2>แพ็กเกจ</h2>
-      ${r.packages.map((p) => pkgHtml(p, r.packages, r.promo)).join('')}
+      <div class="card"><h2>แพ็กเกจ</h2><div id="pkgs"></div>
       <p class="muted small">ไม่มี VAT · 1 แพ็กเกจ = 1 แบรนด์</p></div>
-      <div class="card"><h3>🎬 ตัวอย่างคลิปจริงลูกค้า</h3><p class="small muted">กดเล่น แล้วกดถัดไปดูคลิปอื่นได้ · ถ้าเล่นไม่ได้ กดปุ่มเปิดในยูทูปด้านล่าง</p>
-      <div class="video"><iframe src="https://www.youtube.com/embed/videoseries?list=${PORTFOLIO_LIST}&playsinline=1&rel=0&origin=${encodeURIComponent(location.origin)}&widget_referrer=${encodeURIComponent(location.origin + location.pathname)}" title="ตัวอย่างคลิปจริงลูกค้า" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
-      <button class="btn ghost" onclick="liff.openWindow({url:'https://www.youtube.com/playlist?list=${PORTFOLIO_LIST}',external:true})">เปิดเพลย์ลิสต์ในยูทูป</button></div>
+      ${workHtml()}
       <div class="card"><h3>ได้อะไรบ้าง</h3><ul class="list">
         <li>ตัดคลิปสั้นแนวตั้ง คลิปละไม่เกิน 1–1.5 นาที (พูดหน้ากล้อง / พูด + แทรกฟุตเทจ / เสียงบรรยาย + ฟุตเทจ)</li>
         <li>ส่งงานสัปดาห์ละ 2 รอบ สูงสุดรอบละ 5 คลิป</li>
@@ -136,7 +273,12 @@
       </ul><p class="muted small">ไม่รวม: โมชันกราฟิกหนัก เกรดสี งานด่วน คิดคอนเทนต์ เขียนสคริปต์</p>
       <button class="btn" onclick="go('quote')">ขอใบเสนอราคา</button>
       <a class="btn ghost" href="https://chegongroup.vercel.app/#work" target="_blank">ดูเว็บไซต์ของเรา</a></div>`);
-    tick();
+    bindWork();
+    fill(store.get('cg_pk'), PROMO_ME());
+    const r = await read('packages');
+    store.set('cg_pk', r.packages);
+    if (!LIVE) await forPage(MEP);
+    fill(r.packages, PROMO_ME() || r.promo);
   }
 
   // ---------- ป้ายแพ็กเกจ + ราคาพิเศษ ----------
@@ -170,7 +312,10 @@
   }
   // นับถอยหลังแบบเรียลไทม์ อิงเวลาของเซิร์ฟเวอร์ (นาฬิกามือถือผิดก็ไม่เพี้ยน)
   let PROMO = null, TICK = 0;
+  const PROMO_ME = () => (PROMO && PROMO.pkg ? PROMO : null);   // ราคาพิเศษที่ยังไม่หมดเวลา
   function promoBar(pr) {
+    clearInterval(TICK);
+    const old = document.querySelector('.promobar'); if (old) old.remove();
     PROMO = Object.assign({ off: pr.now - Date.now() }, pr);
     const bar = document.createElement('div');
     bar.className = 'promobar';
@@ -192,19 +337,20 @@
       clearInterval(TICK); PROMO = null;
       const bar = document.querySelector('.promobar'); if (bar) bar.remove();
       document.body.classList.remove('has-promo');
-      if (['price', 'quote'].indexOf(Q.get('p')) !== -1) location.reload();
+      MEMO = {}; if (['price', 'quote'].indexOf(Q.get('p')) !== -1) render();
     }
   }
 
   // ---------- ใบเสนอราคา + QR ----------
   async function quote() {
-    const r = await api('mySale');
+    const r = await read('mySale');
     if (r.sale) return showSale(r.sale);
     quoteForm(r, false);
   }
   // ฟอร์มขอใบเสนอราคา (ใช้ทั้งครั้งแรกและขอใบใหม่) · ลูกค้าเดิม: 1/3 เดือน = ต่ออายุ, แบรนด์ที่ 2 = ใส่ชื่อแบรนด์ใหม่
   function quoteForm(r, again) {
     const cust = !!ME.code;
+    if (!r.promo) r = Object.assign({}, r, { promo: PROMO_ME() });
     h(`<div class="card"><h2>${again ? 'ขอใบเสนอราคาใหม่' : cust ? 'ต่ออายุ / เพิ่มแบรนด์' : 'ขอใบเสนอราคา'}</h2>
       ${cust ? `<p id="renewInfo">แบรนด์ <b>${esc(ME.brand)}</b></p>` : ''}
       <label id="brandBox" ${cust ? 'hidden' : ''}>${cust ? 'ชื่อแบรนด์ใหม่' : 'ชื่อแบรนด์'} (สะกดแบบที่อยากให้ขึ้นในคลิป)<input id="brand" maxlength="80"></label>
@@ -272,7 +418,7 @@
   }
   async function renderQuoteForm() {
     // เซิร์ฟเวอร์ยกเลิกใบเก่าให้ตอนขอใบใหม่
-    const r = await api('packages');
+    const r = await read('packages');
     quoteForm(r, true);
   }
 
@@ -317,6 +463,7 @@
     try { if (navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch (e) {}
     const leave = (e) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', leave);
+    UPLOADING = true;
     try {
       const init = await api('uploadInit', { clip: clipIn, origin: location.origin, files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })) });
       let doneBytes = 0;
@@ -332,22 +479,22 @@
       }
       document.getElementById('stage').textContent = 'อัปครบแล้ว กำลังส่งงานเข้าคิว…';
       const r = await api('orderSubmit', { folderId: init.folderId, mode, note });
-      window.removeEventListener('beforeunload', leave);
+      window.removeEventListener('beforeunload', leave); UPLOADING = false;
       h(`<div class="card center"><h2>รับงานแล้ว ✅</h2><p><b>${esc(r.clip)}</b> · ${r.files} ไฟล์</p>
         <p class="big">${r.round ? 'ได้คลิป: ' + esc(r.round) : esc(r.status)}</p>
         <button class="btn" onclick="go('order')">สั่งคลิปถัดไป</button>
         <button class="btn ghost" onclick="go('status')">งานของฉัน</button></div>`);
       try { if (liff.isInClient()) await liff.sendMessages([{ type: 'text', text: 'ส่งงานแล้ว: ' + r.clip }]); } catch (e) {}
     } catch (e) {
-      window.removeEventListener('beforeunload', leave);
+      window.removeEventListener('beforeunload', leave); UPLOADING = false;
       fail(e);
     } finally { try { lock && lock.release(); } catch (e) {} }
   }
 
   // ---------- งานของฉัน ----------
   async function status() {
-    if (!ME.code) return notCustomer();
-    const r = await api('status');
+    if (!ME.code && !(ME.admin && Q.get('as'))) return notCustomer();
+    const r = await read('status');
     const warn = r.daysLeft != null && r.daysLeft <= 7;
     h(`<div class="card"><h2>${esc(r.brand)}</h2>
       <div class="row"><span>แพ็กเกจเหลือ</span><b class="${warn ? 'warn' : ''}">${r.daysLeft != null ? r.daysLeft + ' วัน' : '-'}</b></div>
@@ -373,8 +520,8 @@
 
   // ---------- ตรวจคลิป ----------
   async function review() {
-    if (!ME.code) return notCustomer();
-    const r = await api('review', { k: Q.get('k') });
+    if (!ME.code && !(ME.admin && Q.get('as'))) return notCustomer();
+    const r = await read('review', { k: Q.get('k') });
     const open = r.state === 'รอตรวจ';
     h(`<div class="card"><h2>${esc(r.clip)}</h2>
       ${r.times > 1 ? '<p class="tag t-orange">คลิปที่แก้แล้ว</p>' : ''}
@@ -408,7 +555,7 @@
         <label>อธิบายเพิ่ม (ไม่บังคับ)<input id="ptxt" maxlength="300" placeholder="เช่น ราคาที่ถูกคือ 199"></label>
         <button class="btn ghost" id="add">+ เพิ่มจุดนี้</button></div>
         <div class="card"><button class="btn" id="sendfix" ${pts.length ? '' : 'disabled'}>ส่งจุดแก้ (${pts.length} จุด)</button>
-        <button class="btn ghost" onclick="location.reload()">ยกเลิก</button></div>`);
+        <button class="btn ghost" onclick="again()">ยกเลิก</button></div>`);
       let sec = 0, cat = '';
       document.querySelectorAll('.time button').forEach((b) => b.onclick = () => { sec = Math.max(0, sec + +b.dataset.d); document.getElementById('t').textContent = mmss(sec); });
       document.querySelectorAll('#cats .chip').forEach((b) => b.onclick = () => { document.querySelectorAll('#cats .chip').forEach((x) => x.classList.remove('on')); b.classList.add('on'); cat = b.textContent; });
@@ -437,7 +584,7 @@
       <label>อื่นๆ พิมพ์บอกได้ (ไม่บังคับ)<textarea id="tiptxt" rows="3" maxlength="500"></textarea></label>
       <p class="small muted">ข้อที่พิมพ์เอง ทีมจะอ่านแล้วคุยกับคุณในแชตว่าปรับได้แค่ไหน</p>
       <button class="btn" id="sendtip">ส่งคำแนะนำ</button>
-      <button class="btn ghost" onclick="location.reload()">กลับ</button></div>`);
+      <button class="btn ghost" onclick="again()">กลับ</button></div>`);
     document.querySelectorAll('.tip input').forEach((c) => c.onchange = () => {
       if (c.checked && c.dataset.not) { const o = document.querySelector('.tip input[value="' + c.dataset.not + '"]'); if (o) o.checked = false; }
     });
@@ -540,6 +687,7 @@
   async function bind() {
     try {
       const r = await api('bind', { t: Q.get('t') });
+      await forPage(loadMe());   // รหัสลูกค้าเพิ่งเปลี่ยน
       h(`<div class="card center"><h2>ผูกบัญชีแล้ว ✅</h2><p>แบรนด์ <b>${esc(r.brand)}</b></p>
         <p class="small muted">ต่อไปกดเมนูด้านล่างของแชตเพื่อสั่งงานและดูงาน</p>
         <button class="btn" onclick="go('style')">ตั้งค่าสไตล์คลิป</button><button class="btn ghost" onclick="go('order')">สั่งงาน</button></div>`);
